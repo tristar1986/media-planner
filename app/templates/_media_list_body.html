@@ -12,6 +12,7 @@
 <section class="panel">
   <p class="muted">{{ rows | length }} {{ "item" if (rows | length) == 1 else "items" }} shown{% if present_ids %} (ranked for selected viewers){% endif %}.</p>
   {% if rows %}
+  <p class="table-scroll-hint">Scroll sideways to see all columns &harr;</p>
   <div class="table-wrap">
     <table class="media-table">
       <thead>

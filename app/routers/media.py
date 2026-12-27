@@ -6,14 +6,15 @@ from sqlalchemy import func
 from sqlmodel import Session, delete, select
 
 from app.auth import AuthContext, current_media_person, require_user
-from app.db import get_session
-from app.models import MediaItem, MediaPerson, Rating
+from app.db import get_auth_session, get_session
+from app.models import AuthUser, MediaItem, MediaPerson, Rating
 from app.services.ranking import (
     MEDIA_TYPES,
     MEDIA_TYPE_LABELS,
     RATING_LABELS,
     STATUS_LABELS,
     STATUSES,
+    build_person_labels,
     rank_items,
     safe_url,
     score_item,
@@ -27,6 +28,11 @@ def _load_people(db: Session) -> list[MediaPerson]:
     return db.exec(
         select(MediaPerson).where(MediaPerson.active == True).order_by(MediaPerson.short_code)  # noqa: E712
     ).all()
+
+
+def _load_person_labels(people: list[MediaPerson], auth_db: Session) -> dict[int, str]:
+    auth_users = {u.id: u for u in auth_db.exec(select(AuthUser)).all()}
+    return build_person_labels(people, auth_users)
 
 
 def _load_ratings_map(db: Session, item_ids: list[int] | None = None) -> dict[int, dict[int, int]]:
@@ -55,6 +61,7 @@ def _distinct_categories(db: Session) -> list[str]:
 
 def _list_context(
     db: Session,
+    auth_db: Session,
     ctx: AuthContext,
     media_type: str,
     *,
@@ -67,6 +74,7 @@ def _list_context(
     unrated: bool,
 ) -> dict:
     people = _load_people(db)
+    person_labels = _load_person_labels(people, auth_db)
     me = current_media_person(db, ctx.user)
     valid_ids = {p.id for p in people}
     present_ids = {pid for pid in present_raw if pid in valid_ids}
@@ -104,6 +112,7 @@ def _list_context(
         people,
         present_ids=present_ids or None,
         strict=strict,
+        person_labels=person_labels,
     )
 
     return {
@@ -116,6 +125,7 @@ def _list_context(
         "status_labels": STATUS_LABELS,
         "rating_labels": RATING_LABELS,
         "people": people,
+        "person_labels": person_labels,
         "me": me,
         "present_ids": present_ids,
         "strict": strict,
@@ -132,6 +142,7 @@ def _list_context(
 def _render_media_list(
     request: Request,
     db: Session,
+    auth_db: Session,
     ctx: AuthContext,
     media_type: str,
     status: str,
@@ -146,6 +157,7 @@ def _render_media_list(
         status = "to_watch"
     context = _list_context(
         db,
+        auth_db,
         ctx,
         media_type,
         status=status,
@@ -172,9 +184,10 @@ def list_movies(
     unrated: str = Query(default="0"),
     ctx: AuthContext = Depends(require_user),
     db: Session = Depends(get_session),
+    auth_db: Session = Depends(get_auth_session),
 ):
     return _render_media_list(
-        request, db, ctx, "movie", status, present, strict, service, "", q, unrated
+        request, db, auth_db, ctx, "movie", status, present, strict, service, "", q, unrated
     )
 
 
@@ -190,9 +203,10 @@ def list_tv(
     unrated: str = Query(default="0"),
     ctx: AuthContext = Depends(require_user),
     db: Session = Depends(get_session),
+    auth_db: Session = Depends(get_auth_session),
 ):
     return _render_media_list(
-        request, db, ctx, "tv", status, present, strict, service, category, q, unrated
+        request, db, auth_db, ctx, "tv", status, present, strict, service, category, q, unrated
     )
 
 
@@ -201,8 +215,10 @@ def new_media_form(
     request: Request,
     type: str = Query(default="movie"),
     db: Session = Depends(get_session),
+    auth_db: Session = Depends(get_auth_session),
 ):
     media_type = type if type in MEDIA_TYPES else "movie"
+    people = _load_people(db)
     return templates.TemplateResponse(
         request,
         "media_form.html",
@@ -214,7 +230,8 @@ def new_media_form(
             "statuses": STATUSES,
             "status_labels": STATUS_LABELS,
             "rating_labels": RATING_LABELS,
-            "people": _load_people(db),
+            "people": people,
+            "person_labels": _load_person_labels(people, auth_db),
             "ratings": {},
             "services": _distinct_services(db),
             "categories": _distinct_categories(db),
@@ -234,6 +251,7 @@ async def create_media(
     url: str = Form(""),
     notes: str = Form(""),
     db: Session = Depends(get_session),
+    auth_db: Session = Depends(get_auth_session),
 ):
     clean_title = " ".join(title.strip().split())
     if media_type not in MEDIA_TYPES:
@@ -280,6 +298,7 @@ async def create_media(
                 "status_labels": STATUS_LABELS,
                 "rating_labels": RATING_LABELS,
                 "people": people,
+                "person_labels": _load_person_labels(people, auth_db),
                 "ratings": ratings_input,
                 "services": _distinct_services(db),
                 "categories": _distinct_categories(db),
@@ -319,11 +338,17 @@ async def create_media(
 
 
 @router.get("/media/{item_id}/edit")
-def edit_media_form(item_id: int, request: Request, db: Session = Depends(get_session)):
+def edit_media_form(
+    item_id: int,
+    request: Request,
+    db: Session = Depends(get_session),
+    auth_db: Session = Depends(get_auth_session),
+):
     item = db.get(MediaItem, item_id)
     if not item:
         raise HTTPException(404, "Item not found")
     ratings = _load_ratings_map(db, [item.id]).get(item.id, {})
+    people = _load_people(db)
     return templates.TemplateResponse(
         request,
         "media_form.html",
@@ -335,7 +360,8 @@ def edit_media_form(item_id: int, request: Request, db: Session = Depends(get_se
             "statuses": STATUSES,
             "status_labels": STATUS_LABELS,
             "rating_labels": RATING_LABELS,
-            "people": _load_people(db),
+            "people": people,
+            "person_labels": _load_person_labels(people, auth_db),
             "ratings": ratings,
             "services": _distinct_services(db),
             "categories": _distinct_categories(db),
@@ -356,6 +382,7 @@ async def update_media(
     url: str = Form(""),
     notes: str = Form(""),
     db: Session = Depends(get_session),
+    auth_db: Session = Depends(get_auth_session),
 ):
     item = db.get(MediaItem, item_id)
     if not item:
@@ -406,6 +433,7 @@ async def update_media(
                 "status_labels": STATUS_LABELS,
                 "rating_labels": RATING_LABELS,
                 "people": people,
+                "person_labels": _load_person_labels(people, auth_db),
                 "ratings": ratings_input,
                 "services": _distinct_services(db),
                 "categories": _distinct_categories(db),
@@ -444,6 +472,7 @@ def rate_media(
     present: list[int] = Form(default=[]),
     ctx: AuthContext = Depends(require_user),
     db: Session = Depends(get_session),
+    auth_db: Session = Depends(get_auth_session),
 ):
     item = db.get(MediaItem, item_id)
     if not item:
@@ -473,16 +502,24 @@ def rate_media(
 
     if request.headers.get("HX-Request"):
         people = _load_people(db)
+        person_labels = _load_person_labels(people, auth_db)
         ratings = _load_ratings_map(db, [item.id]).get(item.id, {})
         valid_ids = {p.id for p in people}
         present_ids = {pid for pid in present if pid in valid_ids}
-        scored = score_item(item, ratings, people, present_ids=present_ids or None)
+        scored = score_item(
+            item,
+            ratings,
+            people,
+            present_ids=present_ids or None,
+            person_labels=person_labels,
+        )
         return templates.TemplateResponse(
             request,
             "_media_row.html",
             {
                 "row": scored,
                 "people": people,
+                "person_labels": person_labels,
                 "me": current_media_person(db, ctx.user),
                 "present_ids": present_ids,
                 "status_labels": STATUS_LABELS,
@@ -504,6 +541,7 @@ def set_status(
     present: list[int] = Form(default=[]),
     ctx: AuthContext = Depends(require_user),
     db: Session = Depends(get_session),
+    auth_db: Session = Depends(get_auth_session),
 ):
     item = db.get(MediaItem, item_id)
     if not item:
@@ -520,16 +558,24 @@ def set_status(
 
     if request.headers.get("HX-Request") and request.headers.get("HX-Target") == f"media-row-{item.id}":
         people = _load_people(db)
+        person_labels = _load_person_labels(people, auth_db)
         ratings = _load_ratings_map(db, [item.id]).get(item.id, {})
         valid_ids = {p.id for p in people}
         present_ids = {pid for pid in present if pid in valid_ids}
-        scored = score_item(item, ratings, people, present_ids=present_ids or None)
+        scored = score_item(
+            item,
+            ratings,
+            people,
+            present_ids=present_ids or None,
+            person_labels=person_labels,
+        )
         return templates.TemplateResponse(
             request,
             "_media_row.html",
             {
                 "row": scored,
                 "people": people,
+                "person_labels": person_labels,
                 "me": current_media_person(db, ctx.user),
                 "present_ids": present_ids,
                 "status_labels": STATUS_LABELS,

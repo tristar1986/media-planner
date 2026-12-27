@@ -74,10 +74,51 @@ def test_dashboard_and_lists_filter_live(client, session, people_abdt):
     assert "Group Movie" in panel.text
     assert "Solo Movie" not in panel.text
 
-    # Flexible mode shows Solo Movie with Waiting on D badge
+    # Flexible mode shows Solo Movie with Waiting on Dave badge
     flex_panel = client.get(
         "/dashboard/panel",
         params={"present": [people_abdt["B"].id, people_abdt["T"].id], "strict": "0"},
     )
     assert "Solo Movie" in flex_panel.text
-    assert "Waiting on D" in flex_panel.text
+    assert "Waiting on Dave" in flex_panel.text
+
+
+def test_person_labels_translate_codes_to_names_or_linked_accounts(client, session, make_user):
+    from app.models import MediaPerson
+
+    bob_user = make_user("bob", display_name="Bob")
+    alice = MediaPerson(name="Alice", short_code="A")
+    bob = MediaPerson(name="B", short_code="B", auth_user_id=bob_user.id)
+    zeta = MediaPerson(name="Z", short_code="Z", auth_user_id=None)
+    session.add_all([alice, bob, zeta])
+    session.commit()
+
+    film = MediaItem(title="Kaiju Night", media_type="movie", status="to_watch")
+    session.add(film)
+    session.commit()
+    session.add_all(
+        [
+            Rating(media_item_id=film.id, person_id=alice.id, score=3),
+            Rating(media_item_id=film.id, person_id=bob.id, score=2),
+            Rating(media_item_id=film.id, person_id=zeta.id, score=0),
+        ]
+    )
+    session.commit()
+
+    # Dashboard shows resolved names (Alice, Bob) and falls back to Z when unassigned.
+    dash = client.get("/").text
+    assert "Alice, Bob" in dash
+    assert "Veto: Z" in dash
+    assert "Alice (A)" not in dash
+
+    # Movies list headers and edit form show resolved names.
+    movies = client.get("/movies").text
+    assert "<th>Alice</th>" in movies
+    assert "<th>Bob</th>" in movies
+    assert "<th>Z</th>" in movies
+    assert "Alice, Bob" in movies
+
+    edit = client.get(f"/media/{film.id}/edit").text
+    assert "<label>Alice" in edit
+    assert "<label>Bob" in edit
+    assert "<label>Z" in edit

@@ -17,7 +17,7 @@
         {% for p in people %}
         <label class="chip-check">
           <input type="checkbox" name="present" value="{{ p.id }}" {{ "checked" if p.id in present_ids }}>
-          <span>{{ p.name }}{% if p.name != p.short_code %} ({{ p.short_code }}){% endif %}</span>
+          <span>{{ person_labels[p.id] }}</span>
         </label>
         {% endfor %}
         {% if present_ids %}

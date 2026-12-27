@@ -2,9 +2,9 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlmodel import Session, select
 
 from app.auth import AuthContext, current_media_person, require_user
-from app.db import get_session
-from app.models import MediaItem, MediaPerson, Rating
-from app.services.ranking import RATING_LABELS, STATUS_LABELS, rank_items
+from app.db import get_auth_session, get_session
+from app.models import AuthUser, MediaItem, MediaPerson, Rating
+from app.services.ranking import RATING_LABELS, STATUS_LABELS, build_person_labels, rank_items
 from app.templating import templates
 
 router = APIRouter()
@@ -12,6 +12,7 @@ router = APIRouter()
 
 def _build_dashboard_context(
     db: Session,
+    auth_db: Session,
     ctx: AuthContext,
     present_raw: list[int],
     strict: bool,
@@ -19,6 +20,8 @@ def _build_dashboard_context(
     people = db.exec(
         select(MediaPerson).where(MediaPerson.active == True).order_by(MediaPerson.short_code)  # noqa: E712
     ).all()
+    auth_users = {u.id: u for u in auth_db.exec(select(AuthUser)).all()}
+    person_labels = build_person_labels(people, auth_users)
     valid_ids = {p.id for p in people}
     present_ids = {pid for pid in present_raw if pid in valid_ids}
 
@@ -33,6 +36,7 @@ def _build_dashboard_context(
         people,
         present_ids=present_ids or None,
         strict=False,
+        person_labels=person_labels,
     )
     on_break = rank_items(
         [i for i in items if i.status == "on_break"],
@@ -40,6 +44,7 @@ def _build_dashboard_context(
         people,
         present_ids=present_ids or None,
         strict=False,
+        person_labels=person_labels,
     )
     next_movies = rank_items(
         [i for i in items if i.media_type == "movie" and i.status == "to_watch"],
@@ -47,6 +52,7 @@ def _build_dashboard_context(
         people,
         present_ids=present_ids or None,
         strict=strict,
+        person_labels=person_labels,
     )[:12]
     next_tv = rank_items(
         [i for i in items if i.media_type == "tv" and i.status == "to_watch"],
@@ -54,10 +60,12 @@ def _build_dashboard_context(
         people,
         present_ids=present_ids or None,
         strict=strict,
+        person_labels=person_labels,
     )[:12]
 
     return {
         "people": people,
+        "person_labels": person_labels,
         "me": current_media_person(db, ctx.user),
         "present_ids": present_ids,
         "strict": strict,
@@ -79,9 +87,10 @@ def dashboard(
     strict: str = Query(default="1"),
     ctx: AuthContext = Depends(require_user),
     db: Session = Depends(get_session),
+    auth_db: Session = Depends(get_auth_session),
 ):
     is_strict = strict != "0"
-    context = _build_dashboard_context(db, ctx, present, is_strict)
+    context = _build_dashboard_context(db, auth_db, ctx, present, is_strict)
     if request.headers.get("HX-Request") and request.headers.get("HX-Target") == "dashboard-panel":
         return templates.TemplateResponse(request, "_dashboard_panel.html", context)
     return templates.TemplateResponse(request, "dashboard.html", context)
@@ -94,7 +103,8 @@ def dashboard_panel(
     strict: str = Query(default="1"),
     ctx: AuthContext = Depends(require_user),
     db: Session = Depends(get_session),
+    auth_db: Session = Depends(get_auth_session),
 ):
     is_strict = strict != "0"
-    context = _build_dashboard_context(db, ctx, present, is_strict)
+    context = _build_dashboard_context(db, auth_db, ctx, present, is_strict)
     return templates.TemplateResponse(request, "_dashboard_panel.html", context)

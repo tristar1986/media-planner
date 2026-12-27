@@ -2,7 +2,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
-from app.models import MediaItem, MediaPerson
+from app.models import AuthUser, MediaItem, MediaPerson
 
 MEDIA_TYPES: tuple[str, ...] = ("movie", "tv")
 MEDIA_TYPE_LABELS: dict[str, str] = {
@@ -38,6 +38,27 @@ def safe_url(value: str | None) -> str:
     return ""
 
 
+def person_label(person: MediaPerson, auth_users: dict[int, AuthUser] | None = None) -> str:
+    """Return the viewer's assigned name (or linked account display name), falling back to short_code."""
+    name = (person.name or "").strip()
+    code = (person.short_code or "").strip()
+    if name and name.upper() != code.upper():
+        return name
+    if auth_users and person.auth_user_id and person.auth_user_id in auth_users:
+        user = auth_users[person.auth_user_id]
+        linked = (user.display_name or user.username or "").strip()
+        if linked:
+            return linked
+    return code or name
+
+
+def build_person_labels(
+    people: Iterable[MediaPerson],
+    auth_users: dict[int, AuthUser] | None = None,
+) -> dict[int, str]:
+    return {p.id: person_label(p, auth_users) for p in people}
+
+
 @dataclass
 class ScoredItem:
     item: MediaItem
@@ -46,10 +67,13 @@ class ScoredItem:
     group_score: int
     who_people: list[MediaPerson]
     who_code: str
+    who_names: str
     threes: int
     total_sum: int
     veto_people: list[MediaPerson]
+    veto_names: str
     absent_waiting: list[MediaPerson]
+    waiting_names: str
     suitable: bool
 
     def sort_key(self) -> tuple[int, int, int, int, str]:
@@ -67,11 +91,14 @@ def score_item(
     ratings_by_person: dict[int, int],
     people: list[MediaPerson],
     present_ids: set[int] | None = None,
+    person_labels: dict[int, str] | None = None,
 ) -> ScoredItem:
     """Compute standardized score (sum of ratings >= 2), Who badge, and group suitability."""
+    labels = person_labels if person_labels is not None else build_person_labels(people)
     overall_score = sum(s for s in ratings_by_person.values() if s >= 2)
     who_people = [p for p in people if ratings_by_person.get(p.id, -1) >= 2]
     who_code = "".join(p.short_code for p in who_people)
+    who_names = ", ".join(labels.get(p.id, p.short_code) for p in who_people)
 
     if present_ids:
         group_score = sum(
@@ -102,6 +129,9 @@ def score_item(
         absent_waiting = []
         suitable = True
 
+    veto_names = ", ".join(labels.get(p.id, p.short_code) for p in veto_people)
+    waiting_names = ", ".join(labels.get(p.id, p.short_code) for p in absent_waiting)
+
     return ScoredItem(
         item=item,
         ratings=ratings_by_person,
@@ -109,10 +139,13 @@ def score_item(
         group_score=group_score,
         who_people=who_people,
         who_code=who_code,
+        who_names=who_names,
         threes=threes,
         total_sum=total_sum,
         veto_people=veto_people,
+        veto_names=veto_names,
         absent_waiting=absent_waiting,
+        waiting_names=waiting_names,
         suitable=suitable,
     )
 
@@ -124,9 +157,17 @@ def rank_items(
     *,
     present_ids: set[int] | None = None,
     strict: bool = True,
+    person_labels: dict[int, str] | None = None,
 ) -> list[ScoredItem]:
+    labels = person_labels if person_labels is not None else build_person_labels(people)
     scored = [
-        score_item(item, ratings_map.get(item.id, {}), people, present_ids=present_ids)
+        score_item(
+            item,
+            ratings_map.get(item.id, {}),
+            people,
+            present_ids=present_ids,
+            person_labels=labels,
+        )
         for item in items
     ]
     if present_ids and strict:

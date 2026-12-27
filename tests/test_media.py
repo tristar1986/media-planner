@@ -98,7 +98,24 @@ def test_edit_status_and_delete(client, session, people_abdt):
     assert session.exec(select(MediaItem)).all() == []
 
 
-def test_people_admin_only_mutation(client, member_client, session):
+def test_people_admin_only_mutation(client, member_client, session, make_user):
+    from app.models import MediaPerson
+
     assert member_client.post("/people", data={"name": "Eve", "short_code": "E"}).status_code == 403
     assert client.post("/people", data={"name": "Eve", "short_code": "E"}).status_code == 303
     assert "Eve" in member_client.get("/people").text
+
+    # Linking an auth account while name is still the short code auto-fills the display name.
+    dave_user = make_user("dave", display_name="Dave")
+    p = MediaPerson(name="D", short_code="D")
+    session.add(p)
+    session.commit()
+    assert (
+        client.post(
+            f"/people/{p.id}",
+            data={"name": "D", "short_code": "D", "auth_user_id": str(dave_user.id), "active": "1"},
+        ).status_code
+        == 303
+    )
+    session.refresh(p)
+    assert p.name == "Dave"

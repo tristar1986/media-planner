@@ -3,16 +3,16 @@
     <a class="title-link" href="/media/{{ row.item.id }}/edit">{{ row.item.title }}</a>
     {% if row.item.url %}<a class="ext-link" href="{{ row.item.url }}" target="_blank" rel="noopener noreferrer">link</a>{% endif %}
     {% if row.veto_people %}
-    <div><span class="badge badge-veto">Veto: {{ row.veto_people | map(attribute='short_code') | join(', ') }}</span></div>
+    <div><span class="badge badge-veto">Veto: {{ row.veto_names }}</span></div>
     {% endif %}
     {% if row.absent_waiting %}
-    <div><span class="badge badge-waiting">Waiting on {{ row.absent_waiting | map(attribute='short_code') | join(', ') }}</span></div>
+    <div><span class="badge badge-waiting">Waiting on {{ row.waiting_names }}</span></div>
     {% endif %}
   </td>
   <td>{{ row.item.service }}</td>
   {% if media_type == "tv" %}<td>{{ row.item.category }}</td>{% endif %}
   <td><span class="badge badge-score">{{ row.group_score }}</span></td>
-  <td>{% if row.who_code %}<span class="badge badge-who">{{ row.who_code }}</span>{% endif %}</td>
+  <td>{% if row.who_names %}<span class="badge badge-who">{{ row.who_names }}</span>{% endif %}</td>
   {% if me %}
   {% set my_score = row.ratings.get(me.id) %}
   <td>

@@ -61,7 +61,7 @@
     <div class="rating-grid">
       {% for p in people %}
       {% set val = ratings.get(p.id) %}
-      <label>{{ p.name }} ({{ p.short_code }})
+      <label>{{ person_labels[p.id] }}
         <select name="rating_{{ p.id }}">
           <option value="" {{ "selected" if val is none }}>Unrated</option>
           {% for sc in (3, 2, 1, 0) %}

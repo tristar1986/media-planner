@@ -10,9 +10,9 @@
           {% if media_type == "tv" %}<th>Category</th>{% endif %}
           <th>Score</th>
           <th>Who</th>
-          {% if me %}<th>My Rating ({{ me.short_code }})</th>{% endif %}
+          {% if me %}<th>My Rating ({{ person_labels[me.id] }})</th>{% endif %}
           {% for p in people %}
-          {% if not me or p.id != me.id %}<th>{{ p.short_code }}</th>{% endif %}
+          {% if not me or p.id != me.id %}<th>{{ person_labels[p.id] }}</th>{% endif %}
           {% endfor %}
           <th>Status</th>
         </tr>

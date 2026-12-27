@@ -93,6 +93,17 @@ def update_person(
     clean_name = name.strip()
     code = short_code.strip().upper()[:4]
     linked_id = int(auth_user_id) if auth_user_id.strip().isdigit() else None
+    if linked_id is not None and clean_name.upper() == code:
+        linked_user = auth_db.get(AuthUser, linked_id)
+        if linked_user:
+            candidate = (linked_user.display_name or linked_user.username or "").strip()
+            if candidate and not db.exec(
+                select(MediaPerson).where(
+                    func.lower(MediaPerson.name) == candidate.lower(),
+                    MediaPerson.id != person.id,
+                )
+            ).first():
+                clean_name = candidate
 
     error = None
     if not clean_name:

@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}{{ page_title }} — Media Planner{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ page_title }}</h1>
+  <a class="btn" href="/media/new?type={{ media_type }}">+ Add {{ "Movie" if media_type == "movie" else "TV Show" }}</a>
+</div>
+
+<div class="tabs" role="tablist" aria-label="Status filter">
+  {% for st in ("to_watch", "watching", "on_break", "watched", "abandoned", "all") %}
+  <a class="tab{% if status == st %} active{% endif %}" href="{{ list_path }}?status={{ st }}">
+    {{ status_labels[st] if st in status_labels else "All" }} ({{ status_counts.get(st, 0) }})
+  </a>
+  {% endfor %}
+</div>
+
+<section class="panel">
+  <form method="get" action="{{ list_path }}" hx-get="{{ list_path }}" hx-target="#media-results" hx-push-url="true" class="filter-bar">
+    <input type="hidden" name="status" value="{{ status }}">
+    <div class="filter-row">
+      <strong>Who's watching?</strong>
+      <div class="chip-group">
+        {% for p in people %}
+        <label class="chip-check">
+          <input type="checkbox" name="present" value="{{ p.id }}" data-auto-submit {{ "checked" if p.id in present_ids }}>
+          <span>{{ p.name }}{% if p.name != p.short_code %} ({{ p.short_code }}){% endif %}</span>
+        </label>
+        {% endfor %}
+        {% if present_ids %}
+        <button type="button" class="secondary small" data-clear-present>All</button>
+        {% endif %}
+      </div>
+      <label class="chip-check">
+        <input type="hidden" name="strict" value="0">
+        <input type="checkbox" name="strict" value="1" data-auto-submit {{ "checked" if strict }}>
+        <span>Hide waiting</span>
+      </label>
+      {% if me %}
+      <label class="chip-check">
+        <input type="checkbox" name="unrated" value="1" data-auto-submit {{ "checked" if unrated }}>
+        <span>Unrated by me</span>
+      </label>
+      {% endif %}
+    </div>
+    <div class="filter-row">
+      <label>Search
+        <input type="search" name="q" value="{{ q }}" placeholder="Title, service, notes...">
+      </label>
+      <label>Service
+        <select name="service" data-auto-submit>
+          <option value="">All services</option>
+          {% for svc in services %}<option value="{{ svc }}" {{ "selected" if svc == service }}>{{ svc }}</option>{% endfor %}
+        </select>
+      </label>
+      {% if media_type == "tv" %}
+      <label>Length / Category
+        <select name="category" data-auto-submit>
+          <option value="">All categories</option>
+          {% for cat in categories %}<option value="{{ cat }}" {{ "selected" if cat == category }}>{{ cat }}</option>{% endfor %}
+        </select>
+      </label>
+      {% endif %}
+      <button type="submit" class="secondary">Filter</button>
+    </div>
+  </form>
+</section>
+
+<div id="media-results">
+  {% include "_media_list_body.html" %}
+</div>
+{% endblock %}

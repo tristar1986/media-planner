@@ -1,0 +1,12 @@
+{
+  "name": "Badashtan Media Planner",
+  "short_name": "Media",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0e101c",
+  "theme_color": "#282e5c",
+  "icons": [
+    {"src": "/static/favicon.png", "sizes": "64x64", "type": "image/png"},
+    {"src": "/static/apple-touch-icon.png", "sizes": "180x180", "type": "image/png"}
+  ]
+}

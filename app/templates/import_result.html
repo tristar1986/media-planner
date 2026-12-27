@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Import Complete — Media Planner{% endblock %}
+{% block content %}
+<h1>Import Complete</h1>
+<section class="panel">
+  <p class="notice">
+    Created {{ result.created_items }} items, updated {{ result.updated_items }}, skipped {{ result.skipped_duplicates }} duplicates, and wrote {{ result.ratings_written }} ratings.
+  </p>
+  {% if result.created_people %}
+  <p>Created viewer codes: <strong>{{ result.created_people | join(", ") }}</strong>. Visit <a href="/people">Viewers</a> to rename them or link them to login accounts.</p>
+  {% endif %}
+  {% if result.skipped_sheets %}
+  <p class="muted">Skipped sheets: {{ result.skipped_sheets | join(", ") }}</p>
+  {% endif %}
+  <div class="row-actions">
+    <a class="btn" href="/">Go to Watch Next</a>
+    <a class="btn secondary" href="/movies">Movies</a>
+    <a class="btn secondary" href="/tv">TV Shows</a>
+  </div>
+</section>
+{% endblock %}

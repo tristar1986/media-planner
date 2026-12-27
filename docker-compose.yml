@@ -1,0 +1,26 @@
+services:
+  media-planner:
+    build: .
+    container_name: media-planner
+    environment:
+      - TZ=Etc/UTC
+      - AUTH_DATABASE_PATH=/auth-data/auth.db
+      - AUTH_PORTAL_URL=https://auth.badashtan.net
+      - APP_ORIGIN=https://media.badashtan.net
+      - COOKIE_DOMAIN=.badashtan.net
+      - MEAL_PLANNER_URL=https://meals.badashtan.net
+      - REQUIRE_MFA=1
+    volumes:
+      - /opt/media-planner/data:/data
+      - /opt/badashtan-auth/data:/auth-data
+    ports:
+      # Loopback only: nginx is the single way in from outside.
+      - 127.0.0.1:8100:8000
+    restart: always
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp

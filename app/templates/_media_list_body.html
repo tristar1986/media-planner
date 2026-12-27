@@ -1,0 +1,30 @@
+<section class="panel">
+  <p class="muted">{{ rows | length }} {{ "item" if (rows | length) == 1 else "items" }} shown{% if present_ids %} (ranked for selected viewers){% endif %}.</p>
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="media-table">
+      <thead>
+        <tr>
+          <th>Title</th>
+          <th>Service</th>
+          {% if media_type == "tv" %}<th>Category</th>{% endif %}
+          <th>Score</th>
+          <th>Who</th>
+          {% if me %}<th>My Rating ({{ me.short_code }})</th>{% endif %}
+          {% for p in people %}
+          {% if not me or p.id != me.id %}<th>{{ p.short_code }}</th>{% endif %}
+          {% endfor %}
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        {% include "_media_row.html" %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No matching items found.</p>
+  {% endif %}
+</section>

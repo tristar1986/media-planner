@@ -1,0 +1,142 @@
+{% if watching %}
+<section class="panel">
+  <h2>Currently Watching ({{ watching | length }})</h2>
+  <div class="card-list">
+    {% for s in watching %}
+    <div class="media-card">
+      <div class="media-card-main">
+        <a class="media-card-title" href="/media/{{ s.item.id }}/edit">{{ s.item.title }}</a>
+        <div class="media-card-meta">
+          <span class="badge badge-watching">{{ "TV" if s.item.media_type == "tv" else "Movie" }}</span>
+          {% if s.item.service %}<span class="badge">{{ s.item.service }}</span>{% endif %}
+          {% if s.item.category %}<span class="badge">{{ s.item.category }}</span>{% endif %}
+          {% if s.who_code %}<span class="badge badge-who">{{ s.who_code }}</span>{% endif %}
+          {% if s.veto_people %}<span class="badge badge-veto">Veto: {{ s.veto_people | map(attribute='short_code') | join(', ') }}</span>{% endif %}
+        </div>
+      </div>
+      <div class="media-card-actions">
+        <form method="post" action="/media/{{ s.item.id }}/status" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ request.state.csrf }}">
+          <input type="hidden" name="status" value="on_break">
+          <input type="hidden" name="return_to" value="/">
+          <button class="secondary small">Break</button>
+        </form>
+        <form method="post" action="/media/{{ s.item.id }}/status" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ request.state.csrf }}">
+          <input type="hidden" name="status" value="watched">
+          <input type="hidden" name="return_to" value="/">
+          <button class="secondary small">Finished</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<div class="dash-grid">
+  <section class="panel">
+    <div class="page-head">
+      <h2>Up Next: Movies</h2>
+      <a href="/movies?status=to_watch" class="muted">View all ({{ total_movies }}) &rarr;</a>
+    </div>
+    {% if next_movies %}
+    <div class="card-list">
+      {% for s in next_movies %}
+      <div class="media-card">
+        <div class="media-card-main">
+          <a class="media-card-title" href="/media/{{ s.item.id }}/edit">{{ s.item.title }}</a>
+          <div class="media-card-meta">
+            <span class="badge badge-score">Score {{ s.group_score }}</span>
+            {% if s.who_code %}<span class="badge badge-who">{{ s.who_code }}</span>{% endif %}
+            {% if s.item.service %}<span class="badge">{{ s.item.service }}</span>{% endif %}
+            {% if s.absent_waiting %}<span class="badge badge-waiting">Waiting on {{ s.absent_waiting | map(attribute='short_code') | join(', ') }}</span>{% endif %}
+            {% if s.veto_people %}<span class="badge badge-veto">Veto: {{ s.veto_people | map(attribute='short_code') | join(', ') }}</span>{% endif %}
+          </div>
+        </div>
+        <div class="media-card-actions">
+          <form method="post" action="/media/{{ s.item.id }}/status" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ request.state.csrf }}">
+            <input type="hidden" name="status" value="watching">
+            <input type="hidden" name="return_to" value="/">
+            <button class="secondary small">Start</button>
+          </form>
+          <form method="post" action="/media/{{ s.item.id }}/status" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ request.state.csrf }}">
+            <input type="hidden" name="status" value="watched">
+            <input type="hidden" name="return_to" value="/">
+            <button class="secondary small">Watched</button>
+          </form>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="muted">No matching movies queued for this group.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="page-head">
+      <h2>Up Next: TV Shows</h2>
+      <a href="/tv?status=to_watch" class="muted">View all ({{ total_tv }}) &rarr;</a>
+    </div>
+    {% if next_tv %}
+    <div class="card-list">
+      {% for s in next_tv %}
+      <div class="media-card">
+        <div class="media-card-main">
+          <a class="media-card-title" href="/media/{{ s.item.id }}/edit">{{ s.item.title }}</a>
+          <div class="media-card-meta">
+            <span class="badge badge-score">Score {{ s.group_score }}</span>
+            {% if s.who_code %}<span class="badge badge-who">{{ s.who_code }}</span>{% endif %}
+            {% if s.item.service %}<span class="badge">{{ s.item.service }}</span>{% endif %}
+            {% if s.item.category %}<span class="badge">{{ s.item.category }}</span>{% endif %}
+            {% if s.absent_waiting %}<span class="badge badge-waiting">Waiting on {{ s.absent_waiting | map(attribute='short_code') | join(', ') }}</span>{% endif %}
+            {% if s.veto_people %}<span class="badge badge-veto">Veto: {{ s.veto_people | map(attribute='short_code') | join(', ') }}</span>{% endif %}
+          </div>
+        </div>
+        <div class="media-card-actions">
+          <form method="post" action="/media/{{ s.item.id }}/status" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ request.state.csrf }}">
+            <input type="hidden" name="status" value="watching">
+            <input type="hidden" name="return_to" value="/">
+            <button class="secondary small">Start</button>
+          </form>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="muted">No matching TV shows queued for this group.</p>
+    {% endif %}
+  </section>
+</div>
+
+{% if on_break %}
+<section class="panel">
+  <h2>On Break / Returning ({{ on_break | length }})</h2>
+  <div class="card-list">
+    {% for s in on_break[:10] %}
+    <div class="media-card">
+      <div class="media-card-main">
+        <a class="media-card-title" href="/media/{{ s.item.id }}/edit">{{ s.item.title }}</a>
+        <div class="media-card-meta">
+          {% if s.item.service %}<span class="badge">{{ s.item.service }}</span>{% endif %}
+          {% if s.who_code %}<span class="badge badge-who">{{ s.who_code }}</span>{% endif %}
+        </div>
+      </div>
+      <div class="media-card-actions">
+        <form method="post" action="/media/{{ s.item.id }}/status" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ request.state.csrf }}">
+          <input type="hidden" name="status" value="watching">
+          <input type="hidden" name="return_to" value="/">
+          <button class="secondary small">Resume</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% if on_break | length > 10 %}<p class="muted"><a href="/tv?status=on_break">See all {{ on_break | length }} on break &rarr;</a></p>{% endif %}
+</section>
+{% endif %}

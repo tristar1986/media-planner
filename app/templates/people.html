@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Viewers — Media Planner{% endblock %}
+{% block content %}
+<h1>Viewers</h1>
+<p class="muted">Link each household viewer (e.g. A, B, D, T) to their shared login account so they get quick 1-click rating controls.</p>
+{% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+
+{% if request.state.user.role == "admin" %}
+<section class="panel">
+  <h2>Add viewer</h2>
+  <form method="post" action="/people">
+    <input type="hidden" name="csrf_token" value="{{ request.state.csrf }}">
+    <div class="form-grid">
+      <label>Name <input type="text" name="name" required></label>
+      <label>Short code (1–4 letters) <input type="text" name="short_code" maxlength="4" required placeholder="e.g. A"></label>
+      <label>Linked login account
+        <select name="auth_user_id">
+          <option value="">None</option>
+          {% for u in auth_users %}<option value="{{ u.id }}">{{ u.username }}{% if u.display_name and u.display_name != u.username %} ({{ u.display_name }}){% endif %}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <button type="submit">Add viewer</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="panel">
+  <h2>Current viewers</h2>
+  {% if people %}
+  <div class="table-wrap">
+    <table class="media-table">
+      <thead>
+        <tr><th>Code</th><th>Name</th><th>Account</th><th>Active</th>{% if request.state.user.role == "admin" %}<th>Actions</th>{% endif %}</tr>
+      </thead>
+      <tbody>
+        {% for p in people %}
+        <tr>
+          {% if request.state.user.role == "admin" %}
+          <td colspan="5">
+            <form method="post" action="/people/{{ p.id }}" class="filter-row">
+              <input type="hidden" name="csrf_token" value="{{ request.state.csrf }}">
+              <label>Code <input type="text" name="short_code" value="{{ p.short_code }}" maxlength="4" required></label>
+              <label>Name <input type="text" name="name" value="{{ p.name }}" required></label>
+              <label>Account
+                <select name="auth_user_id">
+                  <option value="">None</option>
+                  {% for u in auth_users %}
+                  <option value="{{ u.id }}" {{ "selected" if p.auth_user_id == u.id }}>{{ u.username }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+              <label class="chip-check">
+                <input type="hidden" name="active" value="0">
+                <input type="checkbox" name="active" value="1" {{ "checked" if p.active }}>
+                <span>Active</span>
+              </label>
+              <button type="submit" class="secondary small">Save</button>
+            </form>
+            <form method="post" action="/people/{{ p.id }}/delete" class="inline" data-confirm="Delete viewer '{{ p.name }}' and all their ratings?">
+              <input type="hidden" name="csrf_token" value="{{ request.state.csrf }}">
+              <button type="submit" class="danger small">Delete</button>
+            </form>
+          </td>
+          {% else %}
+          <td><span class="badge badge-who">{{ p.short_code }}</span></td>
+          <td>{{ p.name }}</td>
+          <td>{% if p.auth_user_id and p.auth_user_id in auth_by_id %}{{ auth_by_id[p.auth_user_id].username }}{% else %}<span class="muted">&ndash;</span>{% endif %}</td>
+          <td>{{ "Yes" if p.active else "No" }}</td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No viewers yet. Import your spreadsheet or add viewers above.</p>
+  {% endif %}
+</section>
+{% endblock %}

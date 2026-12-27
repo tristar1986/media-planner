@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% set is_edit = item is not none %}
+{% set current_title = item.title if is_edit else (draft.title if draft else "") %}
+{% set current_status = item.status if is_edit else (draft.status if draft else "to_watch") %}
+{% set current_service = item.service if is_edit else (draft.service if draft else "") %}
+{% set current_category = item.category if is_edit else (draft.category if draft else "") %}
+{% set current_url = item.url if is_edit else (draft.url if draft else "") %}
+{% set current_notes = item.notes if is_edit else (draft.notes if draft else "") %}
+{% block title %}{{ "Edit " ~ item.title if is_edit else "Add Media" }} — Media Planner{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ "Edit " ~ item.title if is_edit else ("Add Movie" if media_type == "movie" else "Add TV Show") }}</h1>
+  <a class="btn secondary" href="{{ '/movies' if media_type == 'movie' else '/tv' }}">Back</a>
+</div>
+
+{% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+
+<section class="panel">
+  <form method="post" action="{{ '/media/' ~ item.id if is_edit else '/media' }}">
+    <input type="hidden" name="csrf_token" value="{{ request.state.csrf }}">
+    <div class="form-grid">
+      <label>Title
+        <input type="text" name="title" value="{{ current_title }}" required autofocus>
+      </label>
+      <label>Type
+        <select name="media_type">
+          {% for mt in media_types %}
+          <option value="{{ mt }}" {{ "selected" if media_type == mt }}>{{ media_type_labels[mt] }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Status
+        <select name="status">
+          {% for st in statuses %}
+          <option value="{{ st }}" {{ "selected" if current_status == st }}>{{ status_labels[st] }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Service
+        <input type="text" name="service" value="{{ current_service }}" list="service-options" placeholder="e.g. Jellyfin, Plex, Netflix">
+        <datalist id="service-options">
+          {% for svc in services %}<option value="{{ svc }}">{% endfor %}
+        </datalist>
+      </label>
+      <label>Category / Length (TV)
+        <input type="text" name="category" value="{{ current_category }}" list="category-options" placeholder="e.g. Short, Ongoing, Anime">
+        <datalist id="category-options">
+          {% for cat in categories %}<option value="{{ cat }}">{% endfor %}
+        </datalist>
+      </label>
+      <label>Reference link (http/https)
+        <input type="url" name="url" value="{{ current_url }}" placeholder="https://en.wikipedia.org/...">
+      </label>
+    </div>
+
+    <label>Notes
+      <textarea name="notes" rows="2">{{ current_notes }}</textarea>
+    </label>
+
+    <h2>Ratings</h2>
+    <div class="rating-grid">
+      {% for p in people %}
+      {% set val = ratings.get(p.id) %}
+      <label>{{ p.name }} ({{ p.short_code }})
+        <select name="rating_{{ p.id }}">
+          <option value="" {{ "selected" if val is none }}>Unrated</option>
+          {% for sc in (3, 2, 1, 0) %}
+          <option value="{{ sc }}" {{ "selected" if val == sc }}>{{ sc }} — {{ rating_labels[sc] }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% endfor %}
+    </div>
+
+    <div class="row-actions">
+      <button type="submit">{{ "Save changes" if is_edit else "Add to list" }}</button>
+    </div>
+  </form>
+
+  {% if is_edit %}
+  <form method="post" action="/media/{{ item.id }}/delete" data-confirm="Delete '{{ item.title }}' and all its ratings?">
+    <input type="hidden" name="csrf_token" value="{{ request.state.csrf }}">
+    <button type="submit" class="danger">Delete</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

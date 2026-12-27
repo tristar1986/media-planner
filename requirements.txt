@@ -4,7 +4,6 @@ sqlmodel
 jinja2>=3.1.6
 python-multipart>=0.0.31
 cryptography>=50.0.2
-openpyxl
 # Minimum versions of transitive dependencies with published security fixes.
 anyio>=4.14.2
 h11>=0.16.0

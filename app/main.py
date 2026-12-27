@@ -9,7 +9,6 @@ from app.auth import (
     SetupRequired,
     SudoRequired,
     login_redirect,
-    require_admin,
     require_user,
     set_session_cookie,
     setup_redirect,
@@ -17,7 +16,7 @@ from app.auth import (
 )
 from app.config import auth_portal_url, meal_planner_url, secret_key
 from app.db import init_db
-from app.routers import dashboard, imports, logout, media, people
+from app.routers import dashboard, logout, media, people
 
 
 @asynccontextmanager
@@ -106,4 +105,3 @@ protected = [Depends(require_user)]
 app.include_router(dashboard.router, dependencies=protected)
 app.include_router(media.router, dependencies=protected)
 app.include_router(people.router, dependencies=protected)
-app.include_router(imports.router, dependencies=[Depends(require_admin)])

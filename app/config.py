@@ -1,11 +1,11 @@
 import os
 import secrets
+import tempfile
 from pathlib import Path
 
 ISSUER = "Badashtan Media Planner"
 SESSION_IDLE_DAYS = 14
 SESSION_MAX_DAYS = 30
-MAX_IMPORT_BYTES = 5 * 1024 * 1024  # 5 MB
 
 
 def cookie_secure() -> bool:
@@ -38,12 +38,23 @@ def secret_key() -> bytes:
         return env.encode()
     path = Path(os.environ.get("DATABASE_PATH", "data/media_planner.db")).parent / "secret.key"
     path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
+    if path.exists():
         return path.read_text().strip().encode()
-    with os.fdopen(fd, "w") as f:
-        f.write(secrets.token_urlsafe(48))
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=".secret.key.")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(secrets.token_urlsafe(48))
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            os.link(tmp_name, path)
+        except FileExistsError:
+            pass
+    finally:
+        try:
+            os.unlink(tmp_name)
+        except FileNotFoundError:
+            pass
     return path.read_text().strip().encode()
 
 

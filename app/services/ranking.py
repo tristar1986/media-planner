@@ -38,6 +38,17 @@ def safe_url(value: str | None) -> str:
     return ""
 
 
+def safe_local_path(value: str | None, default: str = "/") -> str:
+    """Allow only single-slash relative local paths without backslashes or control chars."""
+    if not value or not value.isprintable() or "\\" in value:
+        return default
+    if any(ch in value for ch in ("\r", "\n", "\x00")):
+        return default
+    if value.startswith("/") and not value.startswith("//"):
+        return value
+    return default
+
+
 def person_label(person: MediaPerson, auth_users: dict[int, AuthUser] | None = None) -> str:
     """Return the viewer's assigned name (or linked account display name), falling back to short_code."""
     name = (person.name or "").strip()

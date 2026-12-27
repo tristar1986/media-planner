@@ -15,7 +15,7 @@ from app.services.ranking import safe_url
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 PUBLIC_PATHS = {"/logout"}
-APP_MARKERS = ("Who's watching tonight?", "Add Movie", "Add TV Show", "Import from Excel")
+APP_MARKERS = ("Who's watching tonight?", "Add Movie", "Add TV Show", "Current viewers")
 
 MARK = "zq9mark"
 HOSTILE = (
@@ -126,7 +126,7 @@ def test_other_http_methods_never_reach_a_page(anon_client, method):
         "//movies", "/movies/", "/movies//", "/./movies", "/movies/.", "/%6dovies",
         "/movies%2f", "/movies;a=b", "/MOVIES", "/static/%2e%2e/movies", "/static//../movies",
         "/..;/movies", "/%20", "/%00", "/tv%00", "/tv%20", "//", "/index", "/home",
-        "/x/../movies", "/people/", "/import/",
+        "/x/../movies", "/people/",
     ],
 )
 def test_path_tricks_do_not_reach_pages(anon_client, path):
@@ -237,14 +237,57 @@ def test_session_awaiting_account_setup_redirects_to_auth_portal(login_as, make_
     assert r2.status_code == 403 and r2.headers["hx-redirect"] == "https://auth.badashtan.net/account"
 
 
-def test_admin_import_requires_sudo_mode_when_expired(login_as, admin_user):
-    c, _ = login_as(admin_user, sudo=False)
-    r = c.get("/import")
-    assert r.status_code == 303
-    assert r.headers["location"] == f"https://auth.badashtan.net/sudo?next={quote('https://media.badashtan.net/import', safe='')}"
+def test_require_admin_raises_sudo_required_when_expired(login_as, admin_user, auth_session):
+    from fastapi import Request
+    from app.auth import AuthContext, SudoRequired, require_admin, sudo_redirect
 
-    r_hx = c.get("/import", headers={"HX-Request": "true"})
-    assert r_hx.status_code == 403 and r_hx.headers["hx-redirect"] == "https://auth.badashtan.net/sudo"
+    _, row = login_as(admin_user, sudo=False)
+    with pytest.raises(SudoRequired):
+        require_admin(AuthContext(admin_user, row))
+
+    req = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/movies",
+            "query_string": b"",
+            "headers": [],
+            "scheme": "https",
+            "server": ("media.badashtan.net", 443),
+        }
+    )
+    r = sudo_redirect(req)
+    assert r.status_code == 303
+    assert r.headers["location"] == f"https://auth.badashtan.net/sudo?next={quote('https://media.badashtan.net/movies', safe='')}"
+
+
+def test_import_endpoints_removed(client):
+    assert client.get("/import").status_code == 404
+    assert client.post("/import/preview").status_code == 404
+    assert client.post("/import/commit").status_code == 404
+
+
+def test_status_return_to_rejects_open_redirects(client, session):
+    item = MediaItem(title="Redirect Test", media_type="movie", status="to_watch")
+    session.add(item)
+    session.commit()
+    for bad in ("/\\evil.example", "//evil.example", "https://evil.example", "/ok\r\nX: y"):
+        r = client.post(
+            f"/media/{item.id}/status",
+            data={"status": "watching", "return_to": bad},
+        )
+        assert r.status_code == 303
+        assert r.headers["location"] == "/movies"
+
+
+def test_people_rejects_nonexistent_auth_user_id(client, session):
+    r = client.post(
+        "/people",
+        data={"name": "Ghost", "short_code": "G", "auth_user_id": "99999"},
+    )
+    assert r.status_code == 400
+    assert "does not exist" in r.text
+    assert session.exec(select(MediaPerson).where(MediaPerson.name == "Ghost")).first() is None
 
 
 # --- headers, CSP & caching -----------------------------------------------------------
@@ -283,7 +326,7 @@ def test_security_headers_are_on_every_kind_of_response(client, anon_client):
 
 
 def test_authenticated_pages_are_never_cached(client):
-    for path in ("/", "/movies", "/tv", "/people", "/import"):
+    for path in ("/", "/movies", "/tv", "/people"):
         assert client.get(path).headers["cache-control"] == "no-store"
 
 
@@ -316,7 +359,7 @@ def test_no_inline_scripts_styles_or_handlers(client, session, people_abdt):
     item = MediaItem(title="Test Movie", media_type="movie", status="to_watch")
     session.add(item)
     session.commit()
-    for path in ("/", "/movies", "/tv", "/media/new?type=movie", f"/media/{item.id}/edit", "/people", "/import"):
+    for path in ("/", "/movies", "/tv", "/media/new?type=movie", f"/media/{item.id}/edit", "/people"):
         r = client.get(path)
         assert r.status_code == 200, f"{path} -> {r.status_code}"
         assert audit(r.text).problems == [], f"{path}"

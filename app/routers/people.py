@@ -11,10 +11,27 @@ from app.templating import templates
 router = APIRouter(prefix="/people")
 
 
-def _render_people(request: Request, db: Session, auth_db: Session, *, error: str | None = None, status: int = 200):
+def _render_people(
+    request: Request,
+    db: Session,
+    auth_db: Session,
+    *,
+    user: AuthUser,
+    error: str | None = None,
+    status: int = 200,
+):
     people = db.exec(select(MediaPerson).order_by(MediaPerson.short_code, MediaPerson.name)).all()
-    auth_users = auth_db.exec(select(AuthUser).order_by(AuthUser.username)).all()
-    auth_by_id = {u.id: u for u in auth_users}
+    if user.role == "admin":
+        auth_users = auth_db.exec(select(AuthUser).order_by(AuthUser.username)).all()
+        auth_by_id = {u.id: u for u in auth_users}
+    else:
+        auth_users = []
+        linked_ids = {p.auth_user_id for p in people if p.auth_user_id is not None}
+        if linked_ids:
+            rows = auth_db.exec(select(AuthUser).where(AuthUser.id.in_(linked_ids))).all()
+            auth_by_id = {u.id: u for u in rows}
+        else:
+            auth_by_id = {}
     return templates.TemplateResponse(
         request,
         "people.html",
@@ -31,10 +48,11 @@ def _render_people(request: Request, db: Session, auth_db: Session, *, error: st
 @router.get("")
 def list_people(
     request: Request,
+    ctx: AuthContext = Depends(require_user),
     db: Session = Depends(get_session),
     auth_db: Session = Depends(get_auth_session),
 ):
-    return _render_people(request, db, auth_db)
+    return _render_people(request, db, auth_db, user=ctx.user)
 
 
 @router.post("")
@@ -62,11 +80,13 @@ def add_person(
         error = f"{clean_name} already exists."
     elif db.exec(select(MediaPerson).where(func.upper(MediaPerson.short_code) == code)).first():
         error = f"Short code '{code}' is already in use."
+    elif linked_id is not None and auth_db.get(AuthUser, linked_id) is None:
+        error = "Selected login account does not exist."
     elif linked_id is not None and db.exec(select(MediaPerson).where(MediaPerson.auth_user_id == linked_id)).first():
         error = "That login account is already linked to another viewer."
 
     if error:
-        return _render_people(request, db, auth_db, error=error, status=400)
+        return _render_people(request, db, auth_db, user=ctx.user, error=error, status=400)
 
     db.add(MediaPerson(name=clean_name, short_code=code, auth_user_id=linked_id, active=True))
     db.commit()
@@ -124,6 +144,8 @@ def update_person(
         )
     ).first():
         error = f"Short code '{code}' is already in use."
+    elif linked_id is not None and auth_db.get(AuthUser, linked_id) is None:
+        error = "Selected login account does not exist."
     elif linked_id is not None and db.exec(
         select(MediaPerson).where(
             MediaPerson.auth_user_id == linked_id,
@@ -133,7 +155,7 @@ def update_person(
         error = "That login account is already linked to another viewer."
 
     if error:
-        return _render_people(request, db, auth_db, error=error, status=400)
+        return _render_people(request, db, auth_db, user=ctx.user, error=error, status=400)
 
     person.name = clean_name
     person.short_code = code

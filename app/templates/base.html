@@ -30,12 +30,11 @@
           <a href="/"{% if path == "/" %} class="active" aria-current="page"{% endif %}>Watch Next</a>
           <a href="/movies"{% if path.startswith("/movies") %} class="active" aria-current="page"{% endif %}>Movies</a>
           <a href="/tv"{% if path.startswith("/tv") %} class="active" aria-current="page"{% endif %}>TV Shows</a>
-          <details class="nav-menu{% if path.startswith('/people') or path.startswith('/import') %} active{% endif %}">
+          <details class="nav-menu{% if path.startswith('/people') %} active{% endif %}">
             <summary class="nav-menu-trigger">Household <span aria-hidden="true">&#9662;</span></summary>
             <div class="nav-submenu">
               <a href="/people"{% if path.startswith("/people") %} class="active" aria-current="page"{% endif %}>Viewers</a>
               {% if request.state.user.role == "admin" %}
-              <a href="/import"{% if path.startswith("/import") %} class="active" aria-current="page"{% endif %}>Import .xlsx</a>
               <a href="{{ (request.state.auth_portal_url ~ '/users') if request.state.auth_portal_url else '/users' }}">Users</a>
               {% endif %}
             </div>

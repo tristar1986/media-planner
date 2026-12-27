@@ -17,6 +17,8 @@ services:
       # Loopback only: nginx is the single way in from outside.
       - 127.0.0.1:8100:8000
     restart: always
+    mem_limit: 512m
+    pids_limit: 100
     security_opt:
       - no-new-privileges:true
     cap_drop:

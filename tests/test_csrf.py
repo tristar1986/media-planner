@@ -53,7 +53,7 @@ def test_pages_expose_the_token_for_htmx_and_scripts(client):
     assert f'"X-CSRF-Token": "{token}"' in text
 
 
-@pytest.mark.parametrize("path", ["/", "/movies", "/tv", "/media/new?type=movie", "/people", "/import"])
+@pytest.mark.parametrize("path", ["/", "/movies", "/tv", "/media/new?type=movie", "/people"])
 def test_every_form_carries_a_csrf_token(client, session, people_abdt, path):
     if not session.exec(select(MediaItem)).first():
         session.add(MediaItem(title="Seeded", media_type="movie", status="to_watch"))

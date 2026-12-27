@@ -18,6 +18,7 @@ from app.services.ranking import (
     build_person_labels,
     default_sort_dir,
     rank_items,
+    safe_local_path,
     safe_url,
     score_item,
     sort_scored_items,
@@ -659,8 +660,9 @@ def set_status(
             },
         )
 
-    dest = return_to if (return_to.startswith("/") and not return_to.startswith("//")) else (
-        "/movies" if item.media_type == "movie" else "/tv"
+    dest = safe_local_path(
+        return_to,
+        default="/movies" if item.media_type == "movie" else "/tv",
     )
     if request.headers.get("HX-Request"):
         return RedirectResponse(dest, status_code=303, headers={"HX-Redirect": dest})

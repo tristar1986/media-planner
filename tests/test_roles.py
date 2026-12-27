@@ -18,14 +18,18 @@ def test_member_navigation_hides_admin_links(member_client):
 
 def test_admin_navigation_shows_admin_links(client):
     html = client.get("/").text
-    assert 'href="/import"' in html
+    assert 'href="/import"' not in html
     assert "https://auth.badashtan.net/users" in html
 
 
-def test_member_cannot_access_import_or_manage_people(member_client, people_abdt):
-    assert member_client.get("/import").status_code == 403
-    assert member_client.post("/import/preview", files={"file": ("x.xlsx", b"abc")}).status_code == 403
-    assert member_client.post("/import/commit", data={"token": "t"}).status_code == 403
+def test_import_routes_are_removed(client, member_client):
+    for c in (client, member_client):
+        assert c.get("/import").status_code == 404
+        assert c.post("/import/preview", files={"file": ("x.xlsx", b"abc")}).status_code == 404
+        assert c.post("/import/commit", data={"token": "t"}).status_code == 404
+
+
+def test_member_cannot_manage_people(member_client, people_abdt):
     assert member_client.post("/people", data={"name": "Eve", "short_code": "E"}).status_code == 403
     a_id = people_abdt["A"].id
     assert member_client.post(f"/people/{a_id}", data={"name": "Alice2", "short_code": "A"}).status_code == 403

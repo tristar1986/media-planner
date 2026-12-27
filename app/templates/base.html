@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" sizes="64x64" href="/static/favicon.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png">
   <link rel="manifest" href="/static/manifest.json">
-  <link rel="stylesheet" href="/static/style.css?v=1">
+  <link rel="stylesheet" href="/static/style.css?v=2">
   <script src="/static/theme.js"></script>
   <script src="/static/htmx.min.js"></script>
   <script src="/static/app.js" defer></script>
@@ -41,8 +41,10 @@
             </div>
           </details>
           {% if request.state.meal_planner_url %}
-          <a href="{{ request.state.meal_planner_url }}">Meals</a>
+          <span class="nav-divider" aria-hidden="true"></span>
+          <a href="{{ request.state.meal_planner_url }}" class="nav-app-link">Meals <span aria-hidden="true">&#8599;</span></a>
           {% endif %}
+          <span class="nav-divider" aria-hidden="true"></span>
           <a href="{{ (request.state.auth_portal_url ~ '/account') if request.state.auth_portal_url else '/account' }}">{{ request.state.user.username }}</a>
           <form method="post" action="/logout" class="inline">
             <input type="hidden" name="csrf_token" value="{{ request.state.csrf }}">

@@ -231,6 +231,22 @@ a:hover {
 	text-decoration: none;
 }
 
+.site-nav nav .nav-divider {
+	width: 2px;
+	height: 1.45rem;
+	margin: 0 0.45rem;
+	border-radius: 2px;
+	background: var(--header-mark-border);
+	flex-shrink: 0;
+}
+
+.site-nav nav a.nav-app-link {
+	border: 1px solid var(--header-mark-border);
+	border-radius: 999px;
+	padding: 0.35rem 0.75rem;
+	font-weight: 600;
+}
+
 .nav-menu {
 	position: relative;
 }

@@ -14,7 +14,7 @@ Household web app for ranking movies and TV shows, tracking what you are current
 - Strict Content-Security-Policy (no inline `<script>`, `style=`, or event handlers).
 - App-scoped CSRF tokens derived via HMAC-SHA256 from `badashtan-auth`'s session CSRF token.
 - Runs as unprivileged `pi-bot` (uid 1003), `read_only: true`, loopback-only `127.0.0.1:8100`.
-- `media_planner.db` contains only media data; `auth.db` is mounted from `/opt/badashtan-auth/data:/auth-data` (and `badashtan-auth`'s `secret.key` is never mounted into this container).
+- `media_planner.db` contains only media data; authentication and user lookups go over an internal bearer-authenticated HTTP API on `badashtan-auth` (no `auth.db` or `secret.key` is mounted into this container).
 
 ## Test
 

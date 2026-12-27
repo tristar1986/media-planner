@@ -1,6 +1,4 @@
 import os
-import secrets
-import tempfile
 from pathlib import Path
 
 ISSUER = "Badashtan Media Planner"
@@ -19,10 +17,6 @@ def cookie_domain() -> str | None:
     return value or None
 
 
-def mfa_required() -> bool:
-    return os.environ.get("REQUIRE_MFA", "1") != "0"
-
-
 def cookie_name() -> str:
     if not cookie_secure():
         return "session"
@@ -31,36 +25,23 @@ def cookie_name() -> str:
     return "__Host-session"
 
 
-def secret_key() -> bytes:
-    """SECRET_KEY (used for app-scoped CSRF HMAC), or generated beside the database."""
-    env = os.environ.get("SECRET_KEY")
-    if env:
-        return env.encode()
-    path = Path(os.environ.get("DATABASE_PATH", "data/media_planner.db")).parent / "secret.key"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        return path.read_text().strip().encode()
-    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=".secret.key.")
-    try:
-        with os.fdopen(fd, "w") as f:
-            f.write(secrets.token_urlsafe(48))
-            f.flush()
-            os.fsync(f.fileno())
-        try:
-            os.link(tmp_name, path)
-        except FileExistsError:
-            pass
-    finally:
-        try:
-            os.unlink(tmp_name)
-        except FileNotFoundError:
-            pass
-    return path.read_text().strip().encode()
-
-
-def auth_database_path() -> str | None:
-    value = os.environ.get("AUTH_DATABASE_PATH", "").strip()
+def auth_api_url() -> str | None:
+    """Internal badashtan-auth HTTP API base URL (e.g. 'http://badashtan-auth:8000')."""
+    value = os.environ.get("AUTH_API_URL", "").strip().rstrip("/")
     return value or None
+
+
+def auth_api_token() -> str:
+    """Bearer token for the internal badashtan-auth API (env var or token file)."""
+    env = os.environ.get("AUTH_API_TOKEN", "").strip()
+    if env:
+        return env
+    path_str = os.environ.get("AUTH_API_TOKEN_PATH", "").strip()
+    if path_str:
+        path = Path(path_str)
+        if path.is_file():
+            return path.read_text().strip()
+    return ""
 
 
 def auth_portal_url() -> str | None:

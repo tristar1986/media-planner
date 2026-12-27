@@ -7,10 +7,9 @@ from urllib.parse import quote
 import pytest
 from sqlmodel import select
 
-from app.auth import csrf_token_for
 from app.config import cookie_name
 from app.main import app
-from app.models import AuthSession, MediaItem, MediaPerson
+from app.models import MediaItem, MediaPerson
 from app.services.ranking import safe_url
 
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
@@ -202,15 +201,13 @@ def test_a_session_cannot_be_reused_after_logout(client):
     assert replay.get("/movies").status_code == 303
 
 
-def test_a_session_dies_with_its_user(client, auth_session, admin_user):
-    auth_session.delete(auth_session.exec(select(AuthSession)).one())
-    auth_session.flush()
-    auth_session.delete(admin_user)
-    auth_session.commit()
+def test_a_session_dies_with_its_user(client, auth_client, admin_user):
+    auth_client.sessions.clear()
+    auth_client.users.pop(admin_user.id, None)
     assert client.get("/movies").status_code == 303
 
 
-def test_unverified_mfa_and_expired_sessions_rejected(login_as, make_user, auth_session):
+def test_unverified_mfa_and_expired_sessions_rejected(login_as, make_user):
     user = make_user("pending")
     pending_client, _ = login_as(user, mfa_verified=False)
     for method, path, template in protected_operations():
@@ -218,32 +215,29 @@ def test_unverified_mfa_and_expired_sessions_rejected(login_as, make_user, auth_
 
     exp_client, exp_row = login_as(user, mfa_verified=True)
     exp_row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=5)
-    auth_session.add(exp_row)
-    auth_session.commit()
     for method, path, template in protected_operations():
         assert_login_redirect(exp_client.request(method, path), f"{method} {template}")
 
 
-def test_session_awaiting_account_setup_redirects_to_auth_portal(login_as, make_user, monkeypatch):
+def test_session_awaiting_account_setup_redirects_to_auth_portal(login_as, make_user, auth_client):
     pw_user = make_user("pwreset", must_change_password=True)
     pw_client, _ = login_as(pw_user)
     r = pw_client.get("/movies")
     assert r.status_code == 303 and r.headers["location"] == "https://auth.badashtan.net/account"
 
-    monkeypatch.setenv("REQUIRE_MFA", "1")
-    mfa_user = make_user("nomfa")
+    mfa_user = make_user("nomfa", setup_reason="mfa")
     mfa_client, _ = login_as(mfa_user)
     r2 = mfa_client.get("/", headers={"HX-Request": "true"})
     assert r2.status_code == 403 and r2.headers["hx-redirect"] == "https://auth.badashtan.net/account"
 
 
-def test_require_admin_raises_sudo_required_when_expired(login_as, admin_user, auth_session):
+def test_require_admin_raises_sudo_required_when_expired(login_as, admin_user):
     from fastapi import Request
     from app.auth import AuthContext, SudoRequired, require_admin, sudo_redirect
 
     _, row = login_as(admin_user, sudo=False)
     with pytest.raises(SudoRequired):
-        require_admin(AuthContext(admin_user, row))
+        require_admin(AuthContext(user=admin_user, csrf_token=row.csrf_token, sudo_active=False))
 
     req = Request(
         {
@@ -423,18 +417,74 @@ def test_sql_metacharacters_are_just_data(client, session, people_abdt):
     assert client.get("/movies", params={"q": "' OR '1'='1"}).status_code == 200
 
 
-def test_logout_revokes_shared_session_and_redirects(client, auth_session):
-    assert auth_session.exec(select(AuthSession)).first() is not None
+def test_logout_revokes_shared_session_and_redirects(client, auth_client):
+    assert auth_client.sessions
     r = client.post("/logout")
     assert r.status_code == 303 and r.headers["location"] == "https://auth.badashtan.net/login"
-    assert auth_session.exec(select(AuthSession)).all() == []
+    assert not auth_client.sessions
 
 
-def test_secret_key_file_is_private(tmp_path, monkeypatch):
-    from app.config import secret_key
+def test_http_auth_client_wire_contract_and_fail_closed(client):
+    import hashlib
+    import json
+    import httpx
+    from fastapi import HTTPException
+    from app.auth_client import HttpAuthClient, get_auth_client
 
-    monkeypatch.delenv("SECRET_KEY")
-    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "media.db"))
-    key = secret_key()
-    assert len(key) >= 48 and secret_key() == key
-    assert (tmp_path / "secret.key").stat().st_mode & 0o777 == 0o600
+    seen = []
+
+    def ok_handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.path, request.headers.get("authorization"), json.loads(request.content or b"{}")))
+        if request.url.path == "/internal/sessions/introspect":
+            return httpx.Response(
+                200,
+                json={
+                    "active": True,
+                    "user": {
+                        "id": 1,
+                        "username": "alice",
+                        "display_name": "Alice",
+                        "role": "member",
+                        "person_id": None,
+                        "is_active": True,
+                        "must_change_password": False,
+                    },
+                    "csrf_token": "scoped-csrf-123",
+                    "setup_reason": None,
+                    "in_sudo_mode": False,
+                    "refresh_max_age": 999999,
+                },
+            )
+        return httpx.Response(200, json={"users": []})
+
+    http_client = HttpAuthClient("http://badashtan-auth:8000", "tok-abc", transport=httpx.MockTransport(ok_handler))
+    prev = app.dependency_overrides.get(get_auth_client)
+    app.dependency_overrides[get_auth_client] = lambda: http_client
+    try:
+        token = "raw-cookie-val"
+        c = type(client)(app, follow_redirects=False)
+        c.cookies.set(cookie_name(), token)
+        r = c.get("/movies")
+        assert r.status_code == 200
+        assert "max-age=999999" in r.headers["set-cookie"].lower()
+        assert seen[0][0] == "POST" and seen[0][1] == "/internal/sessions/introspect"
+        assert seen[0][2] == "Bearer tok-abc"
+        assert seen[0][3]["token_hash"] == hashlib.sha256(token.encode()).hexdigest()
+
+        # Outage fails closed with 503.
+        def fail_handler(request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("down")
+
+        failing = HttpAuthClient("http://badashtan-auth:8000", "tok-abc", transport=httpx.MockTransport(fail_handler))
+        app.dependency_overrides[get_auth_client] = lambda: failing
+        assert c.get("/movies").status_code == 503
+        with pytest.raises(HTTPException) as exc:
+            failing.list_users()
+        assert exc.value.status_code == 503
+        failing.close()
+    finally:
+        http_client.close()
+        if prev is not None:
+            app.dependency_overrides[get_auth_client] = prev
+        else:
+            app.dependency_overrides.pop(get_auth_client, None)

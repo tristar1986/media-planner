@@ -2,12 +2,10 @@ import os
 from collections.abc import Iterator
 from pathlib import Path
 
-from fastapi import Depends
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, SQLModel, create_engine
 
-from app.config import auth_database_path
 from app.models import MEDIA_TABLES
 
 DATABASE_PATH = os.environ.get("DATABASE_PATH", "data/media_planner.db")
@@ -55,29 +53,4 @@ def init_db(eng: Engine = engine) -> None:
 
 def get_session() -> Iterator[Session]:
     with Session(engine) as session:
-        yield session
-
-
-_auth_engines: dict[str, Engine] = {}
-
-
-def get_auth_engine() -> Engine:
-    auth_path = auth_database_path()
-    if not auth_path:
-        return engine
-    eng = _auth_engines.get(auth_path)
-    if eng is None:
-        eng = create_engine(
-            f"sqlite:///{auth_path}", connect_args={"check_same_thread": False}
-        )
-        configure_sqlite_engine(eng)
-        _auth_engines[auth_path] = eng
-    return eng
-
-
-def get_auth_session(db: Session = Depends(get_session)) -> Iterator[Session]:
-    if not auth_database_path():
-        yield db
-        return
-    with Session(get_auth_engine()) as session:
         yield session

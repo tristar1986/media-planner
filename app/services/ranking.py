@@ -2,7 +2,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
-from app.models import AuthUser, MediaItem, MediaPerson
+from app.auth_client import RemoteUser
+from app.models import MediaItem, MediaPerson
 
 MEDIA_TYPES: tuple[str, ...] = ("movie", "tv")
 MEDIA_TYPE_LABELS: dict[str, str] = {
@@ -49,7 +50,7 @@ def safe_local_path(value: str | None, default: str = "/") -> str:
     return default
 
 
-def person_label(person: MediaPerson, auth_users: dict[int, AuthUser] | None = None) -> str:
+def person_label(person: MediaPerson, auth_users: dict[int, RemoteUser] | None = None) -> str:
     """Return the viewer's assigned name (or linked account display name), falling back to short_code."""
     name = (person.name or "").strip()
     code = (person.short_code or "").strip()
@@ -65,7 +66,7 @@ def person_label(person: MediaPerson, auth_users: dict[int, AuthUser] | None = N
 
 def build_person_labels(
     people: Iterable[MediaPerson],
-    auth_users: dict[int, AuthUser] | None = None,
+    auth_users: dict[int, RemoteUser] | None = None,
 ) -> dict[int, str]:
     return {p.id: person_label(p, auth_users) for p in people}
 

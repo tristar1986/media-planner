@@ -7,8 +7,9 @@ from sqlalchemy import func
 from sqlmodel import Session, delete, select
 
 from app.auth import AuthContext, current_media_person, require_user
-from app.db import get_auth_session, get_session
-from app.models import AuthUser, MediaItem, MediaPerson, Rating
+from app.auth_client import HttpAuthClient, get_auth_client
+from app.db import get_session
+from app.models import MediaItem, MediaPerson, Rating
 from app.services.ranking import (
     MEDIA_TYPES,
     MEDIA_TYPE_LABELS,
@@ -34,8 +35,8 @@ def _load_people(db: Session) -> list[MediaPerson]:
     ).all()
 
 
-def _load_person_labels(people: list[MediaPerson], auth_db: Session) -> dict[int, str]:
-    auth_users = {u.id: u for u in auth_db.exec(select(AuthUser)).all()}
+def _load_person_labels(people: list[MediaPerson], auth_client: HttpAuthClient) -> dict[int, str]:
+    auth_users = {u.id: u for u in auth_client.list_users()}
     return build_person_labels(people, auth_users)
 
 
@@ -101,7 +102,7 @@ def _build_sort_urls(
 
 def _list_context(
     db: Session,
-    auth_db: Session,
+    auth_client: HttpAuthClient,
     ctx: AuthContext,
     media_type: str,
     *,
@@ -116,7 +117,7 @@ def _list_context(
     sort_dir: str,
 ) -> dict:
     people = _load_people(db)
-    person_labels = _load_person_labels(people, auth_db)
+    person_labels = _load_person_labels(people, auth_client)
     me = current_media_person(db, ctx.user)
     valid_ids = {p.id for p in people}
     present_ids = {pid for pid in present_raw if pid in valid_ids}
@@ -209,7 +210,7 @@ def _list_context(
 def _render_media_list(
     request: Request,
     db: Session,
-    auth_db: Session,
+    auth_client: HttpAuthClient,
     ctx: AuthContext,
     media_type: str,
     status: str,
@@ -226,7 +227,7 @@ def _render_media_list(
         status = "to_watch"
     context = _list_context(
         db,
-        auth_db,
+        auth_client,
         ctx,
         media_type,
         status=status,
@@ -257,10 +258,10 @@ def list_movies(
     dir: str = Query(default=""),
     ctx: AuthContext = Depends(require_user),
     db: Session = Depends(get_session),
-    auth_db: Session = Depends(get_auth_session),
+    auth_client: HttpAuthClient = Depends(get_auth_client),
 ):
     return _render_media_list(
-        request, db, auth_db, ctx, "movie", status, present, strict, service, "", q, unrated, sort, dir
+        request, db, auth_client, ctx, "movie", status, present, strict, service, "", q, unrated, sort, dir
     )
 
 
@@ -278,10 +279,10 @@ def list_tv(
     dir: str = Query(default=""),
     ctx: AuthContext = Depends(require_user),
     db: Session = Depends(get_session),
-    auth_db: Session = Depends(get_auth_session),
+    auth_client: HttpAuthClient = Depends(get_auth_client),
 ):
     return _render_media_list(
-        request, db, auth_db, ctx, "tv", status, present, strict, service, category, q, unrated, sort, dir
+        request, db, auth_client, ctx, "tv", status, present, strict, service, category, q, unrated, sort, dir
     )
 
 
@@ -290,7 +291,7 @@ def new_media_form(
     request: Request,
     type: str = Query(default="movie"),
     db: Session = Depends(get_session),
-    auth_db: Session = Depends(get_auth_session),
+    auth_client: HttpAuthClient = Depends(get_auth_client),
 ):
     media_type = type if type in MEDIA_TYPES else "movie"
     people = _load_people(db)
@@ -306,7 +307,7 @@ def new_media_form(
             "status_labels": STATUS_LABELS,
             "rating_labels": RATING_LABELS,
             "people": people,
-            "person_labels": _load_person_labels(people, auth_db),
+            "person_labels": _load_person_labels(people, auth_client),
             "ratings": {},
             "services": _distinct_services(db),
             "categories": _distinct_categories(db),
@@ -326,7 +327,7 @@ async def create_media(
     url: str = Form(""),
     notes: str = Form(""),
     db: Session = Depends(get_session),
-    auth_db: Session = Depends(get_auth_session),
+    auth_client: HttpAuthClient = Depends(get_auth_client),
 ):
     clean_title = " ".join(title.strip().split())
     if media_type not in MEDIA_TYPES:
@@ -373,7 +374,7 @@ async def create_media(
                 "status_labels": STATUS_LABELS,
                 "rating_labels": RATING_LABELS,
                 "people": people,
-                "person_labels": _load_person_labels(people, auth_db),
+                "person_labels": _load_person_labels(people, auth_client),
                 "ratings": ratings_input,
                 "services": _distinct_services(db),
                 "categories": _distinct_categories(db),
@@ -417,7 +418,7 @@ def edit_media_form(
     item_id: int,
     request: Request,
     db: Session = Depends(get_session),
-    auth_db: Session = Depends(get_auth_session),
+    auth_client: HttpAuthClient = Depends(get_auth_client),
 ):
     item = db.get(MediaItem, item_id)
     if not item:
@@ -436,7 +437,7 @@ def edit_media_form(
             "status_labels": STATUS_LABELS,
             "rating_labels": RATING_LABELS,
             "people": people,
-            "person_labels": _load_person_labels(people, auth_db),
+            "person_labels": _load_person_labels(people, auth_client),
             "ratings": ratings,
             "services": _distinct_services(db),
             "categories": _distinct_categories(db),
@@ -457,7 +458,7 @@ async def update_media(
     url: str = Form(""),
     notes: str = Form(""),
     db: Session = Depends(get_session),
-    auth_db: Session = Depends(get_auth_session),
+    auth_client: HttpAuthClient = Depends(get_auth_client),
 ):
     item = db.get(MediaItem, item_id)
     if not item:
@@ -508,7 +509,7 @@ async def update_media(
                 "status_labels": STATUS_LABELS,
                 "rating_labels": RATING_LABELS,
                 "people": people,
-                "person_labels": _load_person_labels(people, auth_db),
+                "person_labels": _load_person_labels(people, auth_client),
                 "ratings": ratings_input,
                 "services": _distinct_services(db),
                 "categories": _distinct_categories(db),
@@ -547,7 +548,7 @@ def rate_media(
     present: list[int] = Form(default=[]),
     ctx: AuthContext = Depends(require_user),
     db: Session = Depends(get_session),
-    auth_db: Session = Depends(get_auth_session),
+    auth_client: HttpAuthClient = Depends(get_auth_client),
 ):
     item = db.get(MediaItem, item_id)
     if not item:
@@ -577,7 +578,7 @@ def rate_media(
 
     if request.headers.get("HX-Request"):
         people = _load_people(db)
-        person_labels = _load_person_labels(people, auth_db)
+        person_labels = _load_person_labels(people, auth_client)
         ratings = _load_ratings_map(db, [item.id]).get(item.id, {})
         valid_ids = {p.id for p in people}
         present_ids = {pid for pid in present if pid in valid_ids}
@@ -616,7 +617,7 @@ def set_status(
     present: list[int] = Form(default=[]),
     ctx: AuthContext = Depends(require_user),
     db: Session = Depends(get_session),
-    auth_db: Session = Depends(get_auth_session),
+    auth_client: HttpAuthClient = Depends(get_auth_client),
 ):
     item = db.get(MediaItem, item_id)
     if not item:
@@ -633,7 +634,7 @@ def set_status(
 
     if request.headers.get("HX-Request") and request.headers.get("HX-Target") == f"media-row-{item.id}":
         people = _load_people(db)
-        person_labels = _load_person_labels(people, auth_db)
+        person_labels = _load_person_labels(people, auth_client)
         ratings = _load_ratings_map(db, [item.id]).get(item.id, {})
         valid_ids = {p.id for p in people}
         present_ids = {pid for pid in present if pid in valid_ids}

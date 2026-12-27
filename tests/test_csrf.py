@@ -3,15 +3,12 @@ import re
 import pytest
 from sqlmodel import select
 
-from app.auth import csrf_token_for
 from app.models import MediaItem
 
 
 def test_posts_require_app_scoped_csrf_token(login_as, admin_user, session):
     c, auth_row = login_as(admin_user)
-    raw_csrf = auth_row.csrf_token
-    scoped_csrf = csrf_token_for(auth_row)
-    assert raw_csrf != scoped_csrf
+    scoped_csrf = auth_row.csrf_token
 
     c.headers.pop("X-CSRF-Token", None)
     assert c.post("/media", data={"title": "Nope", "media_type": "movie"}).status_code == 403
@@ -19,8 +16,8 @@ def test_posts_require_app_scoped_csrf_token(login_as, admin_user, session):
     c.headers["X-CSRF-Token"] = "wrong"
     assert c.post("/media", data={"title": "Nope", "media_type": "movie"}).status_code == 403
 
-    # Raw auth.db CSRF token must be rejected (prevents cross-app replay).
-    c.headers["X-CSRF-Token"] = raw_csrf
+    # Raw auth.db CSRF token must be rejected (only app-scoped token from introspect works).
+    c.headers["X-CSRF-Token"] = "raw-idp-csrf-token"
     assert c.post("/media", data={"title": "Nope", "media_type": "movie"}).status_code == 403
 
     assert session.exec(select(MediaItem)).all() == []

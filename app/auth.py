@@ -1,26 +1,22 @@
 import hashlib
 import hmac
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, urlparse
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from sqlmodel import Session, select
 
+from app.auth_client import HttpAuthClient, RemoteUser, get_auth_client
 from app.config import (
     SESSION_IDLE_DAYS,
-    SESSION_MAX_DAYS,
     app_origin,
     auth_portal_url,
     cookie_domain,
     cookie_name,
     cookie_secure,
-    mfa_required,
-    secret_key,
 )
-from app.db import get_auth_session, get_session
-from app.models import AuthPasskey, AuthSession, AuthUser, MediaPerson
+from app.models import MediaPerson
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
@@ -39,47 +35,23 @@ class SudoRequired(Exception):
 
 @dataclass
 class AuthContext:
-    user: AuthUser
-    session: AuthSession
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    user: RemoteUser
+    csrf_token: str
+    setup_reason: str | None = None
+    sudo_active: bool = False
 
 
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def csrf_token_for(session: AuthSession) -> str:
-    """Derive an app-scoped CSRF token so tokens from auth.db cannot be replayed across apps."""
-    return hmac.new(
-        secret_key(),
-        f"media-planner:{session.csrf_token}".encode(),
-        hashlib.sha256,
-    ).hexdigest()
+def client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
 
 
-def in_sudo_mode(session: AuthSession) -> bool:
-    if not session.sudo_until:
-        return False
-    return session.sudo_until > _now()
-
-
-def has_passkey(auth_db: Session, user: AuthUser) -> bool:
-    return auth_db.exec(select(AuthPasskey.id).where(AuthPasskey.user_id == user.id)).first() is not None
-
-
-def has_second_factor(auth_db: Session, user: AuthUser) -> bool:
-    return user.totp_enabled or has_passkey(auth_db, user)
-
-
-def setup_reason(auth_db: Session, user: AuthUser) -> str | None:
-    if user.must_change_password:
-        return "password"
-    if mfa_required() and not has_second_factor(auth_db, user):
-        return "mfa"
-    return None
+def client_user_agent(request: Request) -> str | None:
+    ua = request.headers.get("user-agent")
+    return ua[:200] if ua else None
 
 
 def set_session_cookie(response: Response, token: str, *, max_age: int | None = None) -> None:
@@ -116,48 +88,31 @@ def _external_url(request: Request, path: str) -> str:
     return f"{origin}{path}"
 
 
-def load_session(
-    request: Request, auth_db: Session, *, require_mfa: bool = True
+def optional_auth(
+    request: Request,
+    auth_client: HttpAuthClient = Depends(get_auth_client),
 ) -> AuthContext | None:
     token = request.cookies.get(cookie_name())
     if not token:
         return None
-    row = auth_db.get(AuthSession, hash_token(token))
-    if not row:
+    res = auth_client.introspect(
+        hash_token(token),
+        ip_address=client_ip(request),
+        user_agent=client_user_agent(request),
+    )
+    if not res.active or res.user is None:
         return None
-    now = _now()
-    if row.expires_at <= now or row.created_at + timedelta(days=SESSION_MAX_DAYS) <= now:
-        auth_db.delete(row)
-        auth_db.commit()
-        return None
-    user = auth_db.get(AuthUser, row.user_id)
-    if not user or not user.is_active:
-        return None
-    if require_mfa and not row.mfa_verified:
-        return None
-    if now - row.last_seen > timedelta(hours=1):
-        row.last_seen = now
-        row.expires_at = min(
-            now + timedelta(days=SESSION_IDLE_DAYS),
-            row.created_at + timedelta(days=SESSION_MAX_DAYS),
-        )
-        if request.client:
-            row.ip_address = request.client.host
-        ua = request.headers.get("user-agent")
-        if ua:
-            row.user_agent = ua[:200]
-        auth_db.add(row)
-        auth_db.commit()
+    if res.refresh_max_age is not None:
         request.state.refresh_session_token = token
-        request.state.refresh_session_max_age = max(1, int((row.expires_at - now).total_seconds()))
-    return AuthContext(user, row)
-
-
-def optional_auth(request: Request, auth_db: Session = Depends(get_auth_session)) -> AuthContext | None:
-    ctx = load_session(request, auth_db)
-    if ctx:
-        request.state.user = ctx.user
-        request.state.csrf = csrf_token_for(ctx.session)
+        request.state.refresh_session_max_age = res.refresh_max_age
+    ctx = AuthContext(
+        user=res.user,
+        csrf_token=res.csrf_token,
+        setup_reason=res.setup_reason,
+        sudo_active=res.in_sudo_mode,
+    )
+    request.state.user = ctx.user
+    request.state.csrf = ctx.csrf_token
     return ctx
 
 
@@ -174,12 +129,11 @@ async def check_csrf(request: Request, expected: str) -> None:
 async def require_user(
     request: Request,
     ctx: AuthContext | None = Depends(optional_auth),
-    auth_db: Session = Depends(get_auth_session),
 ) -> AuthContext:
     if not ctx:
         raise NotAuthenticated
-    await check_csrf(request, csrf_token_for(ctx.session))
-    if setup_reason(auth_db, ctx.user):
+    await check_csrf(request, ctx.csrf_token)
+    if ctx.setup_reason:
         raise SetupRequired
     return ctx
 
@@ -187,12 +141,12 @@ async def require_user(
 def require_admin(ctx: AuthContext = Depends(require_user)) -> AuthContext:
     if ctx.user.role != "admin":
         raise HTTPException(403, "Administrators only")
-    if not in_sudo_mode(ctx.session):
+    if not ctx.sudo_active:
         raise SudoRequired
     return ctx
 
 
-def current_media_person(db: Session, user: AuthUser) -> MediaPerson | None:
+def current_media_person(db: Session, user: RemoteUser) -> MediaPerson | None:
     """Resolve the MediaPerson linked to the signed-in auth user."""
     linked = db.exec(select(MediaPerson).where(MediaPerson.auth_user_id == user.id)).first()
     if linked:

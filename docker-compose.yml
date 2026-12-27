@@ -4,7 +4,8 @@ services:
     container_name: media-planner
     environment:
       - TZ=Etc/UTC
-      - AUTH_DATABASE_PATH=/auth-data/auth.db
+      - AUTH_API_URL=http://badashtan-auth:8000
+      - AUTH_API_TOKEN_PATH=/run/secrets/auth_api_token
       - AUTH_PORTAL_URL=https://auth.badashtan.net
       - APP_ORIGIN=https://media.badashtan.net
       - COOKIE_DOMAIN=.badashtan.net
@@ -12,7 +13,10 @@ services:
       - REQUIRE_MFA=1
     volumes:
       - /opt/media-planner/data:/data
-      - /opt/badashtan-auth/data:/auth-data
+      - /opt/badashtan-auth/internal-tokens/media-planner.token:/run/secrets/auth_api_token:ro
+    networks:
+      - default
+      - badashtan-internal
     ports:
       # Loopback only: nginx is the single way in from outside.
       - 127.0.0.1:8100:8000
@@ -26,3 +30,7 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+
+networks:
+  badashtan-internal:
+    external: true

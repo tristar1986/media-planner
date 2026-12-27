@@ -14,7 +14,8 @@ from app.auth import (
     setup_redirect,
     sudo_redirect,
 )
-from app.config import auth_portal_url, meal_planner_url, secret_key
+from app.auth_client import close_auth_client
+from app.config import auth_portal_url, meal_planner_url
 from app.db import init_db
 from app.routers import dashboard, logout, media, people
 
@@ -22,8 +23,10 @@ from app.routers import dashboard, logout, media, people
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
-    secret_key()  # fail at startup if key cannot be created
-    yield
+    try:
+        yield
+    finally:
+        close_auth_client()
 
 
 app = FastAPI(

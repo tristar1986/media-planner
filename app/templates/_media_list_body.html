@@ -1,3 +1,14 @@
+{% macro sort_th(col, label, title="") -%}
+{% set is_active = (sort == col) -%}
+{% set aria = ("ascending" if sort_dir == "asc" else "descending") if is_active else "none" -%}
+{% set arrow = ("▲" if sort_dir == "asc" else "▼") if is_active else "⇅" -%}
+<th aria-sort="{{ aria }}">
+  <a class="sort-link{% if is_active %} active{% endif %}" href="{{ sort_urls[col] }}" hx-get="{{ sort_urls[col] }}" hx-target="#media-results" hx-push-url="true"{% if title %} title="{{ title }}"{% endif %}>
+    <span>{{ label }}</span>
+    <span class="sort-arrow" aria-hidden="true">{{ arrow }}</span>
+  </a>
+</th>
+{%- endmacro %}
 <section class="panel">
   <p class="muted">{{ rows | length }} {{ "item" if (rows | length) == 1 else "items" }} shown{% if present_ids %} (ranked for selected viewers){% endif %}.</p>
   {% if rows %}
@@ -5,16 +16,16 @@
     <table class="media-table">
       <thead>
         <tr>
-          <th>Title</th>
-          <th>Service</th>
-          {% if media_type == "tv" %}<th>Category</th>{% endif %}
-          <th>Score</th>
-          <th>Who</th>
-          {% if me %}<th>My Rating ({{ person_labels[me.id] }})</th>{% endif %}
+          {{ sort_th("title", "Title") }}
+          {{ sort_th("service", "Service") }}
+          {% if media_type == "tv" %}{{ sort_th("category", "Category") }}{% endif %}
+          {{ sort_th("score", "Score", "Sum of ratings ≥ 2 (1s break ties)") }}
+          {{ sort_th("who", "Who") }}
+          {% if me %}{{ sort_th("person:" ~ me.id, "My Rating (" ~ person_labels[me.id] ~ ")") }}{% endif %}
           {% for p in people %}
-          {% if not me or p.id != me.id %}<th>{{ person_labels[p.id] }}</th>{% endif %}
+          {% if not me or p.id != me.id %}{{ sort_th("person:" ~ p.id, person_labels[p.id]) }}{% endif %}
           {% endfor %}
-          <th>Status</th>
+          {{ sort_th("status", "Status") }}
         </tr>
       </thead>
       <tbody>

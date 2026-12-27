@@ -113,12 +113,121 @@ def test_person_labels_translate_codes_to_names_or_linked_accounts(client, sessi
 
     # Movies list headers and edit form show resolved names.
     movies = client.get("/movies").text
-    assert "<th>Alice</th>" in movies
-    assert "<th>Bob</th>" in movies
-    assert "<th>Z</th>" in movies
+    assert "<span>Alice</span>" in movies
+    assert "<span>Bob</span>" in movies
+    assert "<span>Z</span>" in movies
     assert "Alice, Bob" in movies
 
     edit = client.get(f"/media/{film.id}/edit").text
     assert "<label>Alice" in edit
     assert "<label>Bob" in edit
     assert "<label>Z" in edit
+
+
+def _row_titles(html: str) -> list[str]:
+    import re
+
+    return re.findall(r'class="title-link"[^>]*>([^<]+)</a>', html)
+
+
+def test_column_sorting_on_movies_and_tv(client, session, people_abdt):
+    a_id = people_abdt["A"].id
+    b_id = people_abdt["B"].id
+    m_z = MediaItem(title="Zulu", media_type="movie", status="to_watch", service="Plex")
+    m_a = MediaItem(title="Alpha", media_type="movie", status="watched", service="")
+    m_m = MediaItem(title="Middle", media_type="movie", status="watching", service="Jellyfin")
+    tv1 = MediaItem(title="Show B", media_type="tv", status="to_watch", category="Short", service="Netflix")
+    tv2 = MediaItem(title="Show A", media_type="tv", status="to_watch", category="Anime", service="Plex")
+    session.add_all([m_z, m_a, m_m, tv1, tv2])
+    session.commit()
+    session.add_all(
+        [
+            Rating(media_item_id=m_z.id, person_id=a_id, score=1),
+            Rating(media_item_id=m_z.id, person_id=b_id, score=2),  # score 2
+            Rating(media_item_id=m_a.id, person_id=a_id, score=3),  # score 3
+            # m_m unrated by A and B (score 0)
+            Rating(media_item_id=tv1.id, person_id=a_id, score=3),
+        ]
+    )
+    session.commit()
+
+    # Title asc / desc
+    r_ta = client.get("/movies", params={"status": "all", "sort": "title", "dir": "asc"})
+    assert _row_titles(r_ta.text) == ["Alpha", "Middle", "Zulu"]
+    assert 'aria-sort="ascending"' in r_ta.text
+    r_td = client.get("/movies", params={"status": "all", "sort": "title", "dir": "desc"})
+    assert _row_titles(r_td.text) == ["Zulu", "Middle", "Alpha"]
+    assert 'aria-sort="descending"' in r_td.text
+
+    # Score desc / asc
+    assert _row_titles(client.get("/movies", params={"status": "all", "sort": "score", "dir": "desc"}).text) == [
+        "Alpha",
+        "Zulu",
+        "Middle",
+    ]
+    assert _row_titles(client.get("/movies", params={"status": "all", "sort": "score", "dir": "asc"}).text) == [
+        "Middle",
+        "Zulu",
+        "Alpha",
+    ]
+
+    # Service asc / desc keeps blanks at bottom in both directions
+    assert _row_titles(client.get("/movies", params={"status": "all", "sort": "service", "dir": "asc"}).text) == [
+        "Middle",  # Jellyfin
+        "Zulu",    # Plex
+        "Alpha",   # blank
+    ]
+    assert _row_titles(client.get("/movies", params={"status": "all", "sort": "service", "dir": "desc"}).text) == [
+        "Zulu",    # Plex
+        "Middle",  # Jellyfin
+        "Alpha",   # blank
+    ]
+
+    # Status asc (watching < on_break < to_watch < watched < abandoned)
+    assert _row_titles(client.get("/movies", params={"status": "all", "sort": "status", "dir": "asc"}).text) == [
+        "Middle",  # watching
+        "Zulu",    # to_watch
+        "Alpha",   # watched
+    ]
+
+    # Who asc keeps blanks at bottom ("Alice" < "Bob" < blank)
+    assert _row_titles(client.get("/movies", params={"status": "all", "sort": "who", "dir": "asc"}).text) == [
+        "Alpha",   # Alice
+        "Zulu",    # Bob
+        "Middle",  # blank
+    ]
+
+    # Person rating sort keeps unrated items at bottom in BOTH directions
+    assert _row_titles(client.get("/movies", params={"status": "all", "sort": f"person:{a_id}", "dir": "desc"}).text) == [
+        "Alpha",   # 3
+        "Zulu",    # 1
+        "Middle",  # unrated
+    ]
+    assert _row_titles(client.get("/movies", params={"status": "all", "sort": f"person:{a_id}", "dir": "asc"}).text) == [
+        "Zulu",    # 1
+        "Alpha",   # 3
+        "Middle",  # unrated
+    ]
+
+    # TV Category sort
+    assert _row_titles(client.get("/tv", params={"status": "all", "sort": "category", "dir": "asc"}).text) == [
+        "Show A",  # Anime
+        "Show B",  # Short
+    ]
+
+    # Invalid sort/dir gracefully fall back to default score desc
+    assert _row_titles(client.get("/movies", params={"status": "all", "sort": "drop table", "dir": "sideways"}).text) == [
+        "Alpha",
+        "Zulu",
+        "Middle",
+    ]
+
+    # Sort links preserve active filters and use HTMX
+    filtered = client.get(
+        "/movies",
+        params={"status": "all", "service": "Plex", "q": "z", "sort": "title", "dir": "asc"},
+    )
+    assert "hx-get=" in filtered.text
+    assert "service=Plex" in filtered.text
+    assert "q=z" in filtered.text
+    assert "sort=title&amp;dir=desc" in filtered.text

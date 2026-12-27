@@ -767,3 +767,28 @@ table.media-table tr.is-waiting {
 	color: var(--muted);
 	margin-top: 0.5rem;
 }
+
+.sort-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+	color: var(--ink);
+	font-weight: 600;
+	white-space: nowrap;
+	text-decoration: none;
+}
+
+.sort-link:hover,
+.sort-link.active {
+	color: var(--link);
+	text-decoration: none;
+}
+
+.sort-arrow {
+	font-size: 0.72rem;
+	color: var(--muted);
+}
+
+.sort-link.active .sort-arrow {
+	color: var(--link);
+}

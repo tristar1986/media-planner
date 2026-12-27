@@ -150,6 +150,70 @@ def score_item(
     )
 
 
+STATUS_ORDER: dict[str, int] = {st: idx for idx, st in enumerate(STATUSES)}
+
+
+def default_sort_dir(sort_key: str) -> str:
+    if sort_key == "score" or sort_key.startswith("person:"):
+        return "desc"
+    return "asc"
+
+
+def sort_scored_items(scored: list[ScoredItem], sort_by: str, sort_dir: str) -> list[ScoredItem]:
+    """Sort already-scored items while keeping blank text values and unrated cells at the bottom."""
+    reverse = sort_dir == "desc"
+    if sort_by == "score":
+        if reverse:
+            return sorted(scored, key=lambda s: s.sort_key())
+        return sorted(
+            scored,
+            key=lambda s: (s.group_score, s.threes, s.total_sum, -len(s.veto_people), s.item.title.lower()),
+        )
+
+    if sort_by == "title":
+        return sorted(
+            scored,
+            key=lambda s: (s.item.title.lower(), s.sort_key()),
+            reverse=reverse,
+        )
+
+    if sort_by == "status":
+        return sorted(
+            scored,
+            key=lambda s: (STATUS_ORDER.get(s.item.status, 99), s.item.title.lower()),
+            reverse=reverse,
+        )
+
+    if sort_by in ("service", "category", "who"):
+        def _text_val(s: ScoredItem) -> str:
+            if sort_by == "service":
+                return (s.item.service or "").strip().lower()
+            if sort_by == "category":
+                return (s.item.category or "").strip().lower()
+            return (s.who_names or "").strip().lower()
+
+        filled = [s for s in scored if _text_val(s)]
+        blanks = [s for s in scored if not _text_val(s)]
+        filled.sort(key=lambda s: s.sort_key())
+        filled.sort(key=_text_val, reverse=reverse)
+        blanks.sort(key=lambda s: s.sort_key())
+        return filled + blanks
+
+    if sort_by.startswith("person:"):
+        try:
+            pid = int(sort_by.split(":", 1)[1])
+        except ValueError:
+            return sorted(scored, key=lambda s: s.sort_key())
+        rated = [s for s in scored if pid in s.ratings]
+        unrated = [s for s in scored if pid not in s.ratings]
+        rated.sort(key=lambda s: s.sort_key())
+        rated.sort(key=lambda s: s.ratings[pid], reverse=reverse)
+        unrated.sort(key=lambda s: s.sort_key())
+        return rated + unrated
+
+    return sorted(scored, key=lambda s: s.sort_key())
+
+
 def rank_items(
     items: Iterable[MediaItem],
     ratings_map: dict[int, dict[int, int]],

@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
@@ -15,9 +16,11 @@ from app.services.ranking import (
     STATUS_LABELS,
     STATUSES,
     build_person_labels,
+    default_sort_dir,
     rank_items,
     safe_url,
     score_item,
+    sort_scored_items,
 )
 from app.templating import templates
 
@@ -59,6 +62,42 @@ def _distinct_categories(db: Session) -> list[str]:
     return sorted({v.strip() for v in vals if v and v.strip()}, key=str.lower)
 
 
+def _build_sort_urls(
+    list_path: str,
+    *,
+    status: str,
+    present_ids: set[int],
+    strict: bool,
+    service: str,
+    category: str,
+    q: str,
+    unrated: bool,
+    current_sort: str,
+    current_dir: str,
+    valid_cols: set[str],
+    media_type: str,
+) -> dict[str, str]:
+    urls: dict[str, str] = {}
+    for col in valid_cols:
+        next_dir = ("asc" if current_dir == "desc" else "desc") if col == current_sort else default_sort_dir(col)
+        params: list[tuple[str, str]] = [("status", status)]
+        for pid in sorted(present_ids):
+            params.append(("present", str(pid)))
+        params.append(("strict", "1" if strict else "0"))
+        if service:
+            params.append(("service", service))
+        if category and media_type == "tv":
+            params.append(("category", category))
+        if q:
+            params.append(("q", q))
+        if unrated:
+            params.append(("unrated", "1"))
+        params.append(("sort", col))
+        params.append(("dir", next_dir))
+        urls[col] = f"{list_path}?{urlencode(params)}"
+    return urls
+
+
 def _list_context(
     db: Session,
     auth_db: Session,
@@ -72,12 +111,20 @@ def _list_context(
     category: str,
     q: str,
     unrated: bool,
+    sort_by: str,
+    sort_dir: str,
 ) -> dict:
     people = _load_people(db)
     person_labels = _load_person_labels(people, auth_db)
     me = current_media_person(db, ctx.user)
     valid_ids = {p.id for p in people}
     present_ids = {pid for pid in present_raw if pid in valid_ids}
+
+    valid_cols = {"score", "title", "service", "who", "status"} | {f"person:{p.id}" for p in people}
+    if media_type == "tv":
+        valid_cols.add("category")
+    clean_sort = sort_by if sort_by in valid_cols else "score"
+    clean_dir = sort_dir if sort_dir in ("asc", "desc") else default_sort_dir(clean_sort)
 
     all_of_type = db.exec(select(MediaItem).where(MediaItem.media_type == media_type)).all()
     status_counts: dict[str, int] = {"all": len(all_of_type)}
@@ -114,11 +161,27 @@ def _list_context(
         strict=strict,
         person_labels=person_labels,
     )
+    scored = sort_scored_items(scored, clean_sort, clean_dir)
+    list_path = "/movies" if media_type == "movie" else "/tv"
+    sort_urls = _build_sort_urls(
+        list_path,
+        status=status,
+        present_ids=present_ids,
+        strict=strict,
+        service=service,
+        category=category,
+        q=q,
+        unrated=unrated,
+        current_sort=clean_sort,
+        current_dir=clean_dir,
+        valid_cols=valid_cols,
+        media_type=media_type,
+    )
 
     return {
         "media_type": media_type,
         "page_title": "Movies" if media_type == "movie" else "TV Shows",
-        "list_path": "/movies" if media_type == "movie" else "/tv",
+        "list_path": list_path,
         "status": status,
         "status_counts": status_counts,
         "statuses": STATUSES,
@@ -135,6 +198,9 @@ def _list_context(
         "categories": _distinct_categories(db) if media_type == "tv" else [],
         "q": q,
         "unrated": unrated,
+        "sort": clean_sort,
+        "sort_dir": clean_dir,
+        "sort_urls": sort_urls,
         "rows": scored,
     }
 
@@ -152,6 +218,8 @@ def _render_media_list(
     category: str,
     q: str,
     unrated: str,
+    sort: str,
+    direction: str,
 ):
     if status not in (*STATUSES, "all"):
         status = "to_watch"
@@ -167,6 +235,8 @@ def _render_media_list(
         category=category.strip(),
         q=q,
         unrated=(unrated == "1"),
+        sort_by=sort.strip().lower(),
+        sort_dir=direction.strip().lower(),
     )
     if request.headers.get("HX-Request") and request.headers.get("HX-Target") == "media-results":
         return templates.TemplateResponse(request, "_media_list_body.html", context)
@@ -182,12 +252,14 @@ def list_movies(
     service: str = Query(default=""),
     q: str = Query(default=""),
     unrated: str = Query(default="0"),
+    sort: str = Query(default="score"),
+    dir: str = Query(default=""),
     ctx: AuthContext = Depends(require_user),
     db: Session = Depends(get_session),
     auth_db: Session = Depends(get_auth_session),
 ):
     return _render_media_list(
-        request, db, auth_db, ctx, "movie", status, present, strict, service, "", q, unrated
+        request, db, auth_db, ctx, "movie", status, present, strict, service, "", q, unrated, sort, dir
     )
 
 
@@ -201,12 +273,14 @@ def list_tv(
     category: str = Query(default=""),
     q: str = Query(default=""),
     unrated: str = Query(default="0"),
+    sort: str = Query(default="score"),
+    dir: str = Query(default=""),
     ctx: AuthContext = Depends(require_user),
     db: Session = Depends(get_session),
     auth_db: Session = Depends(get_auth_session),
 ):
     return _render_media_list(
-        request, db, auth_db, ctx, "tv", status, present, strict, service, category, q, unrated
+        request, db, auth_db, ctx, "tv", status, present, strict, service, category, q, unrated, sort, dir
     )
 
 
